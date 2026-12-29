@@ -1,4 +1,4 @@
-"""Magazyn danych CEM10: folder data/ obok programu (portable) albo w korzeniu repozytorium; settings.json + pliki cache <nazwa>.json."""
+"""Magazyn danych programu: folder data/ obok programu (portable) albo w korzeniu repozytorium; settings.json + pliki cache <nazwa>.json."""
 import json
 import os
 import sys

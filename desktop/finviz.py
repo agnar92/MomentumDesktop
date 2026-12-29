@@ -1,5 +1,4 @@
-"""Parser strony screenera Finviz (widok Overview) — CEM10 bierze z niego tylko skład indeksu (ticker i nazwa spółki).
-UWAGA: Finviz po cichu ignoruje nieznany kod filtra (lista robi się szersza zamiast błędu) — dlatego desktop/cem10.py sprawdza liczbę spółek."""
+"""Parser strony screenera Finviz (widok Overview). Finviz po cichu ignoruje nieznany filtr, dlatego desktop/dane.py sprawdza liczbę spółek."""
 import re
 
 from lxml import html as lxml_html
@@ -111,3 +110,20 @@ def parse_page(page):
                     row[key] = parse_number(txt)
         rows.append(row)
     return rows, total
+
+
+KARTA = {"mc": "Market Cap", "pe": "P/E", "fpe": "Forward P/E", "ps": "P/S", "cena": "Price"}
+KARTA_PROC = {"marza_brutto": "Gross Margin", "marza_op": "Oper. Margin", "marza_netto": "Profit Margin", "roe": "ROE", "wzrost_przych": "Sales Q/Q", "wzrost_zysku": "EPS Q/Q"}
+
+
+def parse_karta(page):
+    """Strona jednej spółki -> te same pola co z Yahoo (desktop/dane.py INFO); procenty jako ułamki, brakujące pola pominięte."""
+    tree = lxml_html.fromstring(page)
+    k = [x.text_content().strip() for x in tree.xpath('//table[contains(@class, "snapshot-table2")]//td')]
+    w = dict(zip(k[::2], k[1::2]))
+    out = {a: parse_number(w.get(b)) for a, b in KARTA.items()}
+    out |= {a: v / 100 for a, b in KARTA_PROC.items() if (v := parse_number(w.get(b))) is not None}
+    for a, b in (("sektor", "f=sec_"), ("branza", "f=ind_"), ("kraj", "f=geo_")):
+        out[a] = next((x.text_content().strip() for x in tree.xpath(f'//a[contains(@href, "{b}")]')), None)
+    out["nazwa"] = next((x.text_content().strip() for x in tree.xpath("//h2")), None)
+    return {a: v for a, v in out.items() if v is not None}

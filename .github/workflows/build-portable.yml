@@ -1,6 +1,6 @@
-name: Build CEM10
+name: Build Momentum
 
-# CEM10 jako jeden plik CEM10.exe (Windows, bez instalacji). Dane (Finviz + yfinance) program pobiera sam przyciskiem "Pobierz listę" do folderu data/ obok pliku.
+# Jeden plik Momentum.exe (Windows, bez instalacji). Dane (Finviz + Yahoo) program pobiera sam przyciskiem "Pobierz listę" do folderu data/ obok pliku.
 # Gotowy plik: Releases -> "latest" (odnawiane po każdym udanym buildzie z main) albo Actions -> uruchomienie -> Artifacts; tag v* tworzy osobne wydanie.
 on:
   push:
@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-cem10
+  group: build-momentum
   cancel-in-progress: true
 
 jobs:
@@ -29,24 +29,24 @@ jobs:
       - name: PyInstaller (jeden plik)
         shell: bash
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name CEM10 \
+          pyinstaller --noconfirm --onefile --windowed --name Momentum \
             --collect-submodules yfinance --collect-data yfinance \
             --collect-data certifi --copy-metadata yfinance --collect-all webview \
             --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython --exclude-module pytest \
-            --add-data "desktop/cem10_web;desktop/cem10_web" \
-            cem10_main.py
+            --add-data "desktop/strona;desktop/strona" \
+            momentum_main.py
       - name: Selftest zbudowanego pliku
-        run: dist/CEM10.exe --selftest
+        run: dist/Momentum.exe --selftest
       - name: Pakiet (plik + folder data/)
         shell: bash
         run: |
-          mkdir -p CEM10/data && touch CEM10/data/.gitkeep
-          cp dist/CEM10.exe CEM10.md CEM10/
-          7z a -tzip CEM10-Windows.zip CEM10 > /dev/null
+          mkdir -p Momentum/data && touch Momentum/data/.gitkeep
+          cp dist/Momentum.exe README.md Momentum/
+          7z a -tzip Momentum-Windows.zip Momentum > /dev/null
       - uses: actions/upload-artifact@v4
         with:
-          name: CEM10-Windows
-          path: CEM10-Windows.zip
+          name: Momentum-Windows
+          path: Momentum-Windows.zip
       - name: Publikacja wydania
         shell: bash
         env:
@@ -55,9 +55,9 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
-            gh release create "$TAG" CEM10-Windows.zip --title "CEM10 $TAG" --generate-notes
+            gh release create "$TAG" Momentum-Windows.zip --title "Momentum $TAG" --generate-notes
           else
             gh release delete latest --cleanup-tag --yes || true
-            gh release create latest CEM10-Windows.zip --target "$GITHUB_SHA" --title "CEM10 (najnowszy build)" \
-              --notes "Automatyczny build z gałęzi main (${GITHUB_SHA::7}). Rozpakuj zip i uruchom CEM10.exe: portfel z raportu XTB, plan wpłaty, krzywa kapitału, lista miesięczna USA / GPW. Dane: folder data/ obok programu; przy pierwszym uruchomieniu kliknij ⟳ Pobierz listę."
+            gh release create latest Momentum-Windows.zip --target "$GITHUB_SHA" --title "Momentum (najnowszy build)" \
+              --notes "Automatyczny build z gałęzi main (${GITHUB_SHA::7}). Rozpakuj zip i uruchom Momentum.exe: 10 spółek o najbardziej stromej linii z 30 tygodni, karta spółki, analiza AI. Dane: folder data/ obok programu; przy pierwszym uruchomieniu kliknij Pobierz listę."
           fi

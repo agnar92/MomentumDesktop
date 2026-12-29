@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Momentum</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+  <b class="logo">Momentum</b>
+  <form id="szukaj" autocomplete="off"><input id="q" type="search" placeholder="Ticker lub nazwa, np. PANW" aria-label="Szukaj spółki"><button>Otwórz</button><div id="pod" hidden></div></form>
+  <button id="pobierz" class="glowny">Pobierz listę</button>
+</header>
+<nav id="karty" aria-label="Otwarte karty"></nav>
+<p id="zad" role="status" hidden></p>
+<main id="tresc"><p class="mut">Wczytywanie…</p></main>
+<script src="wykres.js"></script><script src="app.js"></script>
+</body></html>

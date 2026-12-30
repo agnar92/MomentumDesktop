@@ -16,6 +16,8 @@
         let out = [];
         for (let e = Math.floor(Math.log10(min)); e <= Math.ceil(Math.log10(max)); e++) [1, 2, 5].forEach((m) => { const v = m * Math.pow(10, e); if (v >= min * 0.8 && v <= max * 1.25) out.push(v); });
         if (out.length < 4 && max / min < 5) out = podzialki(min, max).filter((v) => v > 0);   // wąski zakres: zwykłe podziałki, bo 1-2-5 daje jedną lub dwie
+        const w = out.filter((v) => v >= min / 1.05 && v <= max * 1.05);   // podziałki daleko poza danymi robiły puste miejsce
+        if (w.length >= 3) out = w;
         while (out.length > 6) out = out.filter((_, i) => i % 2 === 0);
         return out.length >= 2 ? out : [min, max];
     }
@@ -95,12 +97,8 @@
         }
         xs.forEach((i) => { s += `<text x="${sx(i)}" y="${H - 8}" class="os-t" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc((o.xfmt || String)(o.x[i]))}</text>`; });
         if (o.pasmo) {
-            const g = o.pasmo.gora, d = o.pasmo.dol;
-            let p = "";
-            g.forEach((x, i) => { p += (i ? "L" : "M") + sx(i).toFixed(1) + "," + sy(x).toFixed(1); });
-            for (let i = d.length - 1; i >= 0; i--) p += "L" + sx(i).toFixed(1) + "," + sy(d[i]).toFixed(1);
-            s += `<path d="${p}Z" class="pasmo"/>`;
-            s += `<path d="${sciezka(g)}" class="pasmo-kr"/><path d="${sciezka(d)}" class="pasmo-kr"/>`;
+            const g = o.pasmo.gora, d = o.pasmo.dol, ix = g.map((_, i) => i).filter((i) => ok(g[i]) && ok(d[i])), pk = (a) => (i) => `${sx(i).toFixed(1)},${sy(a[i]).toFixed(1)}`;
+            if (ix.length > 1) s += `<path d="M${ix.map(pk(g)).join("L")}L${ix.slice().reverse().map(pk(d)).join("L")}Z" class="pasmo"/><path d="${sciezka(g)}" class="pasmo-kr"/><path d="${sciezka(d)}" class="pasmo-kr"/>`;
         }
         (o.poziomy || []).forEach((p) => { if (!ok(p.v)) return; s += `<line x1="${L}" x2="${W - R}" y1="${sy(p.v)}" y2="${sy(p.v)}" class="poziom"/><text x="${W - R + 6}" y="${sy(p.v) + 4}" class="os-t">${esc(p.nazwa)}</text>`; });
         // o.ohlc {o, h, l, c}: słupki (kreska min–maks, z lewej otwarcie, z prawej zamknięcie)
@@ -144,6 +142,13 @@
         return s + "</svg>";
     }
 
+    /** Mini-wykres do tabeli: kurs z 30 tygodni i prosta regresji (skala logarytmiczna). l = [początek, koniec] linii. */
+    function miniLinia(c, l) {
+        const W = 132, H = 38, y = c.concat(l).map(Math.log), mn = Math.min(...y), sp = Math.max(...y) - mn || 1;
+        const sx = (i) => 3 + (W - 6) * i / (c.length - 1), sy = (v) => H - 4 - (H - 8) * (Math.log(v) - mn) / sp, k = c.length - 1;
+        return `<svg class="mini" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><path d="M${sx(0)},${sy(l[0]).toFixed(1)}L${sx(k)},${sy(l[1]).toFixed(1)}" stroke="var(--s2)" stroke-width="2.5" stroke-linecap="round"/><path d="M${c.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join("L")}" fill="none" stroke="var(--tekst)" stroke-width="1.4" stroke-linejoin="round"/><circle cx="${sx(k)}" cy="${sy(c[k]).toFixed(1)}" r="2.6" fill="var(--tekst)"/></svg>`;
+    }
+
     // wspólny dymek: elementy z data-tip i warstwa kursora linii
     function podlacz(doc) {
         if (!doc || doc.getElementById("dymek")) return;
@@ -170,7 +175,7 @@
         doc.addEventListener("mouseleave", ukryj);
     }
 
-    const WY = { slupki, linia, mini, podzialki, podlacz };
+    const WY = { slupki, linia, mini, miniLinia, podzialki, podlacz };
     if (typeof module !== "undefined" && module.exports) module.exports = WY;
     else { root.WY = WY; if (root.document) root.addEventListener("DOMContentLoaded", () => podlacz(root.document)); }
 })(typeof window !== "undefined" ? window : this);

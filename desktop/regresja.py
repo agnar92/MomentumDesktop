@@ -18,7 +18,8 @@ def zamkniete(d, today=None):
 
 
 def linia(c):
-    """Linia najmniejszych kwadratów na logarytmie kursu z 30 tygodni: {v: wartości, kat: wzrost na tydzień, z: kurs względem końca linii} albo None."""
+    """Linia najmniejszych kwadratów na logarytmie kursu z 30 tygodni: {v: wartości, kat: wzrost na tydzień, z: kurs względem końca linii,
+    s: typowe odchylenie kursu od linii (logarytm; kanał = ± 2 × s), r2: jak równo rośnie, 0–1} albo None."""
     c = c[-TYG:]
     if len(c) < TYG or any(not x or x <= 0 for x in c):
         return None
@@ -26,7 +27,8 @@ def linia(c):
     sx, sy = (TYG - 1) / 2, sum(y) / TYG
     b = sum((i - sx) * (v - sy) for i, v in enumerate(y)) / sum((i - sx) ** 2 for i in range(TYG))
     v = [math.exp(sy + b * (i - sx)) for i in range(TYG)]
-    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1}
+    reszta, calosc = sum((q - math.log(x)) ** 2 for q, x in zip(y, v)), sum((q - sy) ** 2 for q in y)
+    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(reszta / TYG), "r2": 1 - reszta / calosc if calosc else 0.0}
 
 
 def miesiace(d, c):
@@ -90,6 +92,12 @@ def warunek(w):
 
 def ranking(wiersze):
     return sorted((w for w in wiersze if not warunek(w)), key=lambda w: -w["kt"])
+
+
+def zmiana_miejsca(wiersze):
+    """{ticker: miejsce sprzed 4 tygodni} wśród dziś pobranych spółek, które dziś spełniają warunki."""
+    r = sorted((w for w in wiersze if not warunek(w) and w.get("kt4") is not None), key=lambda w: -w["kt4"])
+    return {w["t"]: i + 1 for i, w in enumerate(r)}
 
 
 def miejsce(rank, w, mam=False):

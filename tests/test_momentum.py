@@ -23,6 +23,9 @@ def seria(n, wzrost=0.01, c=None):
 def test_linia():
     c = [100 * 1.02 ** i for i in range(40)]
     x = R.linia(c)
+    assert x["r2"] == pytest.approx(1) and x["s"] == pytest.approx(0, abs=1e-9)
+    y = R.linia([v * (1.1 if i % 2 else 1 / 1.1) for i, v in enumerate(c)])
+    assert y["s"] == pytest.approx(0.095, abs=0.002) and 0.5 < y["r2"] < 0.9
     assert x["kat"] == pytest.approx(0.02) and x["z"] == pytest.approx(0) and len(x["v"]) == 30
     assert R.linia(c[:-1] + [c[-1] * 1.3])["z"] > 0.1
     assert R.linia(c[:29]) is None
@@ -103,6 +106,8 @@ def test_ranking_i_miejsce():
     assert [x["t"] for x in r] == [x["t"] for x in rows]
     assert R.miejsce(r, rows[9])["co"] == "kup" and R.miejsce(r, rows[10])["co"] == "nie"
     assert R.miejsce(r, rows[29], True)["co"] == "trzymaj" and R.miejsce(r, rows[30], True)["co"] == "sprzedaj"
+    m4 = R.zmiana_miejsca([w("A", 0.03, kt4=0.01), w("B", 0.02, kt4=0.02), w("C", 0.01), w("D", 0.04, kt4=0.05, bt=2)])
+    assert m4 == {"B": 1, "A": 2}
     assert R.miejsce(r, w("Z", 0.0495))["m"] == 2                      # spółka spoza skanu
     assert "beta" in R.miejsce(r, w("B", 1, bt=2), True)["opis"] and "USA" in R.miejsce(r, w("E", 1, usa=False))["opis"]
     assert R.warunek(w("X.WA", 1, mc=1e8, usa=False)) == ""            # GPW bez progu wielkości

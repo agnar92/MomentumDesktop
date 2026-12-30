@@ -32,6 +32,8 @@ textarea { width: 100%; min-height: 130px; resize: vertical; font-size: 13px; } 
 .oceny { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .oceny button[aria-pressed="true"] { background: var(--akcent); border-color: var(--akcent); color: var(--karta); font-weight: 700; }
 .ai { border-top: 1px solid var(--linia); padding-top: 10px; margin-top: 12px; }
 svg.wyk { width: 100%; height: auto; display: block; overflow: visible; } svg.wyk .siatka { stroke: var(--siatka); } svg.wyk .os-t { fill: var(--tekst2); font-size: 11px; } svg.wyk .wart { fill: var(--tekst); font-size: 12px; font-weight: 600; } svg.wyk .poziom { stroke: var(--tekst2); stroke-dasharray: 4 4; } svg.wyk .krzyz { stroke: var(--os); } svg.wyk .kropka { stroke: var(--karta); stroke-width: 2; }
-svg.wyk .sl-g, svg.wyk .sl-d { fill: none; stroke: var(--tekst); stroke-width: 1; opacity: .8; }
+svg.wyk .sl-g, svg.wyk .sl-d { fill: none; stroke: var(--tekst); stroke-width: 1; opacity: .45; }
 #dymek { position: fixed; z-index: 50; display: none; pointer-events: none; background: var(--karta); border: 1px solid var(--linia); box-shadow: var(--cien); border-radius: 10px; padding: 8px 10px; font-size: 13px; max-width: 280px; } #dymek .klucz { display: inline-block; width: 10px; height: 3px; margin-right: 6px; vertical-align: middle; }
 .legenda { display: flex; gap: 4px 16px; flex-wrap: wrap; font-size: 13px; color: var(--tekst2); } .legenda span::before { content: ""; display: inline-block; width: 14px; height: 3px; background: var(--k); margin-right: 6px; vertical-align: middle; }
+svg.wyk .pasmo { fill: var(--s2); opacity: .13; } svg.wyk .pasmo-kr { fill: none; stroke: var(--s2); stroke-width: 1; stroke-dasharray: 3 4; opacity: .7; }
+svg.mini { display: block; } .ruch { font-size: 12px; font-weight: 600; white-space: nowrap; }

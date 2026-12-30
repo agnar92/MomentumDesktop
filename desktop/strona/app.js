@@ -83,7 +83,80 @@
             <p class="mut male">Notowania z ${esc(pf.pobrano || "–")}.</p>` : '<p>Portfel jest pusty. Dodaj pierwszą spółkę albo ETF.</p>'}</section>
             <section><h2>Jak to czytać</h2><ul><li><b>Według listy:</b> obowiązują zasady listy, czyli sprzedaż poza pierwszą 30. <b>Własna:</b> miejsce na liście nie ma znaczenia, ocena zależy od linii spółki i porównania z rynkiem.</li>
             <li><b>Warto trzymać:</b> linia z 30 tygodni rośnie szybciej niż rynek. <b>Obserwuj:</b> rośnie wolniej niż rynek albo kurs spadł pod kanał. <b>Słabnie:</b> linia opada i jest słabsza od rynku. W teście takie spółki wypadały potem średnio słabiej, ale różnica była mała, zwłaszcza w USA. ETF-ów nie testowałem.</li>
-            <li><b>Szansa</b> to częstość z przeszłości: ile razy na 100 kurs był wyżej po roku. Układ linii zmienia ją tylko o kilka punktów, więc nie traktuj jej jak prognozy.</li><li><b>Prognoza analityków</b> dotyczy przychodów i zysku na akcję, nie kursu. Często jest zbyt optymistyczna.</li></ul></section>`;
+            <li><b>Szansa</b> to częstość z przeszłości: ile razy na 100 kurs był wyżej po roku. Układ linii zmienia ją tylko o kilka punktów, więc nie traktuj jej jak prognozy.</li><li><b>Prognoza analityków</b> dotyczy przychodów i zysku na akcję, nie kursu. Często jest zbyt optymistyczna.</li></ul></section>${naTelefon()}`;
+    }
+    // ---------- plik na telefon: jedna strona bez skryptów (podgląd załącznika na iPhonie ich nie uruchamia) ----------
+    let tel = { stan: "", blad: false, trwa: false }, pocztaU = null;
+    function naTelefon() {
+        const u = pocztaU || {}, gotowa = u.do && u.haslo;
+        return `<section id="telefon"><h2>Na telefon</h2><p class="mut male">Program zrobi jeden plik z portfelem i listami USA i GPW. Dotykasz spółki i widzisz całą jej kartę: wykresy, podsumowanie, wskaźniki i analizę AI. Działa na iPhonie bez internetu.</p>
+            <p><button data-tel="plik" class="glowny"${tel.trwa ? " disabled" : ""}>Zapisz plik</button> <button data-tel="mail"${tel.trwa ? " disabled" : ""}>Wyślij na maila${gotowa ? ` (${esc(u.do)})` : ""}</button> <button data-tel="folder">Pokaż folder</button></p><p class="${tel.blad ? "blad" : ""}" role="status">${esc(tel.stan)}</p>
+            <details${gotowa || !tel.pokaz ? "" : " open"}><summary>Ustawienia poczty</summary><form id="poczta" autocomplete="off"><div class="pole"><label for="pn">Twój adres (z niego wysyłamy)</label><input id="pn" type="email" value="${esc(u.nadawca)}" required></div><div class="pole"><label for="pd">Wyślij na adres</label><input id="pd" type="email" value="${esc(u.do)}" required></div>
+            <div class="pole"><label for="ph">Hasło do aplikacji${u.haslo ? " (zapisane)" : ""}</label><input id="ph" type="password" autocomplete="new-password"></div><div class="pole"><label for="ps">Serwer SMTP (zwykle puste)</label><input id="ps" value="${esc(u.serwer)}" placeholder="smtp.firma.pl:587"></div><button>Zapisz</button></form>
+            <p class="mut male">Gmail i iCloud nie przyjmą zwykłego hasła. Utwórz „hasło do aplikacji” w ustawieniach konta (Google: Bezpieczeństwo, wymaga weryfikacji dwuetapowej). Hasło szyfruje Windows i zostaje na tym komputerze.</p></details></section>`;
+    }
+    const rysTel = () => { const t = $("telefon"); if (t && widok === PF) t.outerHTML = naTelefon(); };
+    function doStatycznej(html) {   // z widoku programu zostają tylko treść i wykresy
+        const d = document.createElement("div"); d.innerHTML = html;
+        d.querySelectorAll(".prawo, button, input, select, textarea, .kursor, .trafienie, form, label").forEach((e) => e.remove());
+        d.querySelectorAll("[data-t], [data-linia]").forEach((e) => { e.removeAttribute("data-t"); e.removeAttribute("data-linia"); });
+        return d;
+    }
+    let nrTel = 0;
+    function kartaStat(k) {
+        const st = zakres, s30 = l30, czesc = (z) => { zakres = z; return doStatycznej(wykresy(k)); };
+        l30 = false; WY.waski = true;
+        let h = "";
+        try {
+            // przełącznik zakresów bez skryptów: ukryte pola wyboru + CSS (.zak)
+            const zk = k.linie.map((l) => l.w), nr = ++nrTel, cz = zk.map((z) => { const e = [...czesc(z).firstElementChild.children].slice(1), g = e.findIndex((x) => x.tagName === "H3" && x.textContent.startsWith("Czy rośnie")); return [e.slice(0, g), e.slice(g)].map((x) => x.map((y) => y.outerHTML).join("")); });
+            h += zk.length ? `<section><h2>Kurs i linia regresji</h2><div class="zak">${zk.map((z, i) => `<input type="radio" name="z${nr}" id="z${nr}_${z}"${i ? "" : " checked"}>`).join("")}<div class="prz">${zk.map((z) => `<label for="z${nr}_${z}">${z === 30 ? "30 tyg." : NAZWA_Z[z]}</label>`).join("")}</div>${cz.map((c) => `<div class="w">${c[0]}</div>`).join("")}</div>${cz[0][1]}</section>` : czesc(30).innerHTML;
+        } finally { zakres = st; l30 = s30; WY.waski = false; }
+        const i = doStatycznej(podsumowanie(k) + wskazniki(k) + informacje(k)), w = k.wpis;
+        const an = doStatycznej(ai(k)); an.querySelectorAll("section > details, section > .liczby, section > h3, section > h2").forEach((e) => e.remove());
+        return h + i.innerHTML + (w.analizy.length || w.notatka || w.ocena ? `<section><h2>Analiza AI i notatki</h2>${w.ocena ? `<p>Twoja ocena: <b>${w.ocena} / 5</b></p>` : ""}${an.innerHTML}${w.notatka ? `<h3>Notatki</h3><p style="white-space:pre-wrap">${esc(w.notatka)}</p>` : ""}</section>` : "");
+    }
+    async function zrobStrone() {
+        const postep = (t) => { tel = { stan: t, trwa: true }; rysTel(); }, brak = [];
+        postep("Zbieram portfel…"); pf = await api("portfel");
+        const listy = []; for (const r of ["USA", "GPW"]) listy.push([r, await api("stan?rynek=" + r)]);
+        // karty wszystkich spółek z portfela i obu list; po 3 naraz, żeby Yahoo i Finviz nie odcięły programu (świeże karty są z dysku)
+        const kolejka = [...new Set([...pf.rows, ...listy.flatMap((l) => l[1].rows)].map((w) => w.t))], ile = kolejka.length, karty = {};
+        const pracuj = async () => {
+            while (kolejka.length) {
+                const t = kolejka.shift();
+                for (let i = 0; i < 2 && !karty[t]; i++) try { karty[t] = await api("karta?t=" + encodeURIComponent(t)); } catch { await new Promise((f) => setTimeout(f, 1500)); }
+                if (!karty[t]) brak.push(t);
+                postep(`Karty spółek: ${Object.keys(karty).length + brak.length} z ${ile} (pierwszy raz trwa to kilka minut)`);
+            }
+        };
+        postep(`Karty spółek: 0 z ${ile}`); await Promise.all([pracuj(), pracuj(), pracuj()]);
+        const css = await (await fetch("style.css")).text();
+        const oc = (w) => { const d = document.createElement("table"); d.innerHTML = wierszPf(w); return d.querySelector(".pill") ? d.querySelector(".pill").outerHTML : ""; };
+        // każda spółka = <details>, które po otwarciu zajmuje cały ekran (sam CSS)
+        const widokT = (t, naglowek) => `<details class="tel"><summary><span class="wroc">‹ Wróć</span>${naglowek}</summary><div class="ekran">${karty[t] ? kartaStat(karty[t]) : '<p class="blad">Nie udało się pobrać karty tej spółki.</p>'}</div></details>`;
+        const poz = pf.rows.map((w) => widokT(w.t, `<b>${esc(w.n)}</b> ${oc(w)}<small>${ok(w.wart) ? `${zl(w.wart)} zł, ${num(w.u * 100, 0)} % portfela` : esc(w.t)}${ok(w.zysk) ? `, zysk <span class="${kol(w.zysk)}">${proc(w.zysk)}</span>` : ""}${w.stan ? `<br>${esc(w.stan.opis)}` : w.m ? `<br>${esc(w.m.opis)}` : ""}</small>${strzalki(w.linie)}`)).join("");
+        const lis = listy.map(([r, s]) => `<h2 class="tyt">Lista ${r}</h2>${s.data ? `<p class="mut male">Pobrano ${esc(s.data)}. Kup z miejsc 1–10, trzymaj do 30. Dotknij spółki, żeby zobaczyć całą kartę.</p>${s.rows.map((w, i) => `${w.m > 10 && i && s.rows[i - 1].m <= 10 ? '<p class="mut male">Miejsca 11–30: nie kupuj, ale jeśli masz, trzymaj</p>' : ""}${widokT(w.t, `<span class="wt"><b>${w.m || "–"}</b><span><b>${esc(w.n)}</b><small>${esc(w.t)}${w.nerw ? ` · ${nerw(w.nerw)}` : ""}${w.mam ? " · <b>masz</b>" : ""}${w.co === "sprzedaj" ? ' · <b class="minus">sprzedaj</b>' : ""}</small></span><span class="n"><b>${proc(w.kt, 1)}</b>${ruch(w)}</span></span>`)}`).join("")}` : '<p class="mut">Lista nie jest pobrana.</p>'}`).join("");
+        const g = doStatycznej(portfel()), gora = [...g.querySelector("section").children].filter((e) => !e.matches(".nag, .przew, #pfblad, h2 ~ .mut")).map((e) => e.outerHTML).join("");
+        const kiedy = new Date().toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" });
+        return { brak, html: `<!doctype html>\n<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Momentum, ${esc(kiedy)}</title><style>${css}
+main { padding: 12px; max-width: 760px; } details.tel { background: var(--karta); border: 1px solid var(--linia); border-radius: 12px; margin: 0 0 8px; } details.tel > summary { list-style: none; padding: 11px 14px; font-size: 16px; -webkit-tap-highlight-color: transparent; } details.tel > summary::-webkit-details-marker { display: none; }
+details.tel > summary small { display: block; color: var(--tekst2); margin: 2px 0; } details.tel > summary small.plus { color: var(--dobry); } details.tel > summary small.minus { color: var(--zly); } .wroc { display: none; } .wt { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: center; } .tyt { margin: 22px 0 4px; font-size: 20px; }
+details.tel[open] { position: fixed; inset: 0; z-index: 9; margin: 0; border: 0; border-radius: 0; background: var(--tlo); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; } details.tel[open] > summary { position: sticky; top: 0; z-index: 2; background: var(--karta); border-bottom: 1px solid var(--linia); padding-top: max(11px, env(safe-area-inset-top)); } details.tel[open] .wroc { display: block; color: var(--akcent); font-weight: 600; margin-bottom: 4px; }
+.zak > input { position: absolute; opacity: 0; pointer-events: none; } .prz { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin: 8px 0; } .prz label { text-align: center; padding: 9px 2px; font-size: 14px; border: 1px solid var(--linia); border-radius: 8px; } .zak > .w { display: none; }
+${[1, 2, 3, 4].map((i) => `.zak > input:nth-of-type(${i}):checked ~ .w:nth-of-type(${i + 1}) { display: block; } .zak > input:nth-of-type(${i}):checked ~ .prz label:nth-of-type(${i}) { background: var(--akcent); border-color: var(--akcent); color: var(--karta); font-weight: 600; }`).join("\n")}
+.ekran th, .ekran td { padding: 6px 4px; font-size: 13px; } .ekran { padding: 12px 12px 40px; max-width: 760px; margin: 0 auto; } .strz { display: inline-flex; }</style></head><body><main><section><h1>Mój portfel</h1><p class="mut male">Stan z ${esc(kiedy)}</p>${pf.rows.length ? gora : "<p>Portfel jest pusty.</p>"}</section>${poz}${lis}<p class="mut male">Informacja, nie porada inwestycyjna.</p></main></body></html>` };
+    }
+    async function eksport(co) {
+        if (co === "folder") { const f = await api("eksport/folder", {}); tel = { stan: `Pliki są w folderze ${f.folder}` }; return rysTel(); }
+        if (co === "mail" && !(pocztaU && pocztaU.do && pocztaU.haslo)) { tel = { stan: "Najpierw uzupełnij ustawienia poczty.", blad: true, pokaz: true }; return rysTel(); }
+        try {
+            const s = await zrobStrone();
+            tel = { stan: co === "mail" ? "Wysyłam…" : "Zapisuję…", trwa: true }; rysTel();
+            const o = await api("eksport", { html: s.html, wyslij: co === "mail" });
+            tel = { stan: `${o.wyslano ? `Wysłano na ${pocztaU.do}. ` : ""}Plik: ${o.plik}${s.brak.length ? `. Nie udało się pobrać kart: ${s.brak.join(", ")}` : ""}` };
+        } catch (e) { tel = { stan: e.message, blad: true }; }
+        rysTel();
     }
     async function wczytajPf(odswiez) {
         pfCzeka = true; if (widok === PF) rysuj();
@@ -92,10 +165,10 @@
     }
 
     // ---------- karta ----------
-    const F = { kurs: "var(--tekst)", linia: "var(--s2)", dluga: "#8b6fd6", QQQ: "var(--s1)", SPY: "var(--dobry)", WIG: "var(--s1)" };
+    const F = { kurs: "var(--tekst)", linia: "var(--s2)", l30: "#8b6fd6", QQQ: "var(--s1)", SPY: "var(--dobry)", WIG: "var(--s1)" };
     const cena = (x) => ok(x) ? num(x, x >= 100 ? 0 : x >= 10 ? 1 : 2) : "–", mies = (d) => `${d.slice(5, 7)}.${d.slice(0, 4)}`;
     const leg = (l) => `<div class="legenda">${l.map(([k, t]) => `<span style="--k:${k}">${t}</span>`).join("")}</div>`;
-    let zakres = 52, tlo = true;   // tlo = indeksy na wykresie
+    let zakres = 30, tlo = true, l30 = false;   // l30 = dodatkowo linia z 30 tygodni przy dłuższych zakresach
     function wykresy(k) {
         // wszystko jako zmiana od pierwszego widocznego tygodnia (jak skala procentowa w TradingView): 1 = 0 %; skala logarytmiczna, więc linia regresji jest prosta
         const q = k.kurs, nazwy = ["QQQ", "SPY", "WIG"].filter((x) => q.indeksy[x]), n = q.x.length, od = Math.max(0, n - zakres), baza = q.c[od], x = q.x.slice(od), pr = (v) => Math.abs(v - 1) < 0.005 ? "0 %" : proc(v - 1);
@@ -104,19 +177,22 @@
         const ost = (v) => v.filter(ok).slice(-1)[0], kurs = sk(q.c), war = (v) => cena(v * baza), slupki = x.length <= 104;
         const xTicks = [0, 1, 2, 3, 4, 5].map((i) => Math.round(i * (x.length - 1) / 5)), rys = (o) => WY.linia(Object.assign({ szer: 1180, prawy: 118, x, xfmt: mies, fmt: pr, kolorPodpisow: true, log: true, xTicks }, o));
         const ind = tlo ? nazwy.map((t) => [t, q.indeksy[t]]).filter(([, v]) => v.some(ok)).map(([t, v]) => { const w = indeks(v); return { v: w, kolor: F[t], nazwa: t, szer: 1.5, etykieta: `${t} ${pr(ost(w))}` }; }) : [];
-        // linia regresji wybranego zakresu (z kanałem); przy dłuższych zakresach także linia z 30 tygodni, bo ona decyduje o miejscu
+        // linia regresji wybranego zakresu (z kanałem)
         const wart = (l, m = 0) => sk(q.x.map((_, i) => i < n - l.n ? null : l.v0 * Math.pow(l.v1 / l.v0, (i - n + l.n) / (l.n - 1)) * Math.exp(m * l.s)));
-        const kr = k.linie.find((l) => l.w === 30), gl = k.linie.find((l) => l.w === zakres) || k.linie[k.linie.length - 1], dl = gl && gl.w !== 30, kolGl = dl ? F.dluga : F.linia;
-        const w1 = gl ? rys({ tytul: `Kurs, linia regresji (${NAZWA_Z[gl.w]}) i kanał`, wys: 440, pasmo: { dol: wart(gl, -2), gora: wart(gl, 2), kolor: kolGl }, ohlc: slupki ? { o: sk(q.o || q.c), h: sk(q.h), l: sk(q.l), c: kurs } : null,
-            serie: [...ind, { v: wart(gl), kolor: kolGl, nazwa: `Linia, ${NAZWA_Z[gl.w]}`, szer: 3.5, koniec: false, fmt: war }, ...(dl && kr ? [{ v: wart(kr), kolor: F.linia, nazwa: "Linia, 30 tygodni", szer: 3, koniec: false, fmt: war }] : []), { v: kurs, kolor: F.kurs, nazwa: "Kurs", szer: slupki ? 1.8 : 1.6, fmt: (v) => `${war(v)} (${pr(v)})`, etykieta: `${k.t} ${pr(ost(kurs))}` }] })
-            + leg([[F.kurs, slupki ? "kurs (linia: zamknięcia, kreski: zakres tygodnia)" : "kurs"], [kolGl, `linia regresji: ${NAZWA_Z[gl.w]}`], ...(dl && kr ? [[F.linia, "linia: 30 tygodni"]] : []), [`color-mix(in srgb, ${kolGl} 35%, transparent)`, "kanał: tu mieści się ok. 95 % tygodni"], ...ind.map((s) => [s.kolor, s.nazwa])]) : '<p class="mut">Za mało notowań na linię z 30 tygodni.</p>';
+        const kr = l30 && zakres !== 30 && k.linie.find((l) => l.w === 30), gl = k.linie.find((l) => l.w === zakres) || k.linie[k.linie.length - 1];
+        const w1 = gl ? rys({ tytul: `Kurs, linia regresji (${NAZWA_Z[gl.w]}) i kanał`, wys: 440, pasmo: { dol: wart(gl, -2), gora: wart(gl, 2) }, ohlc: slupki ? { o: sk(q.o || q.c), h: sk(q.h), l: sk(q.l), c: kurs } : null,
+            serie: [...ind, { v: wart(gl), kolor: F.linia, nazwa: `Linia, ${NAZWA_Z[gl.w]}`, szer: 3.5, koniec: false, fmt: war }, ...(kr ? [{ v: wart(kr), kolor: F.l30, nazwa: "Linia, 30 tygodni", szer: 3, koniec: false, fmt: war }] : []), { v: kurs, kolor: F.kurs, nazwa: "Kurs", szer: slupki ? 1.8 : 1.6, fmt: (v) => `${war(v)} (${pr(v)})`, etykieta: `${k.t} ${pr(ost(kurs))}` }] })
+            + leg([[F.kurs, slupki ? "kurs (linia: zamknięcia, kreski: zakres tygodnia)" : "kurs"], [F.linia, `linia regresji: ${NAZWA_Z[gl.w]}`], ...(kr ? [[F.l30, "linia: 30 tygodni"]] : []), ["color-mix(in srgb, var(--s2) 35%, transparent)", "kanał: tu mieści się ok. 95 % tygodni"], ...ind.map((s) => [s.kolor, s.nazwa])]) : '<p class="mut">Za mało notowań na linię z 30 tygodni.</p>';
         // siła wobec rynku: kurs ÷ indeks, 0 % = tak samo jak rynek
         const wzg = kurs.map((v, i) => { const y = q.indeksy[rynekN] && q.indeksy[rynekN][od + i]; return ok(v) && ok(y) ? v / y : null; }), b0 = wzg.find(ok), sila = wzg.map((v) => ok(v) ? v / b0 : null);
         const w2 = b0 ? `<h3>Siła wobec rynku (${rynekN})</h3><p class="mut male">Linia w górę = spółka rośnie szybciej niż ${rynekN}. Linia w dół = rynek jest lepszy.</p>` + rys({ tytul: `Siła wobec ${rynekN}`, wys: 190, poziomy: [{ v: 1, nazwa: "" }], serie: [{ v: sila, kolor: F.QQQ, nazwa: `Wobec ${rynekN}`, szer: 2.2, etykieta: pr(ost(sila)) }] }) : "";
-        const odch = kr ? Math.log(1 + k.z) / k.s : 0, gdzie = odch > 2 ? "nad kanałem" : odch < -2 ? "pod kanałem" : "w kanale";
-        const wsp = (v, t) => { const a = v && v[n - 1], b = v && v[n - 1 - t]; return ok(a) && ok(b) ? a / b - 1 : null; }, r6 = wsp(q.c, 26), i6 = wsp(q.indeksy[rynekN], 26), nad = ok(r6) && ok(i6) ? (1 + r6) / (1 + i6) - 1 : null;
-        return `<section id="wykresy"><div class="nag"><h2>Kurs i linia regresji</h2><span class="prawo oceny">${Object.entries(NAZWA_Z).map(([z, t]) => `<button data-zakres="${z}" aria-pressed="${+z === zakres}">${t}</button>`).join("")}<label><input type="checkbox" id="tlo"${tlo ? " checked" : ""}> ${nazwy.join(" i ")}</label></span></div>
-            ${kr ? `<div class="liczby"><div><small>Linia na tydzień</small><b class="${kol(k.kt)}">${proc(k.kt, 1)}</b><small>decyduje o miejscu</small></div><div><small>Kurs wobec linii</small><b>${proc(k.z)}</b><small>${gdzie}</small></div><div title="${NERW}"><small>Nerwowość</small><b>${nerw(k.nerw)}</b><small>${k.nerw ? { spokojna: "waha się mniej niż zwykle", "zwykła": "waha się jak zwykle", nerwowa: "waha się mocniej niż zwykle" }[k.nerw.co] : "za krótka historia"}</small></div>${ok(nad) ? `<div><small>Wobec ${rynekN}, 6 miesięcy</small><b class="${kol(nad)}">${proc(nad)}</b><small>${nad < 0 ? "słabsza od rynku" : "silniejsza od rynku"}</small></div>` : ""}</div>` : ""}
+        // kafelki dla linii wybranego zakresu, tak samo jak dla 30 tygodni
+        const odch = gl ? Math.log(1 + gl.z) / Math.max(gl.s, 0.005) : 0, gdzie = odch > 2 ? "nad kanałem" : odch < -2 ? "pod kanałem" : "w kanale", krotki = gl && gl.w === 30;
+        const wsp = (v) => { const a = v && v[n - 1], b = v && gl && v[n - gl.n]; return ok(a) && ok(b) ? a / b - 1 : null; }, rs = wsp(q.c), ri = wsp(q.indeksy[rynekN]), nad = ok(rs) && ok(ri) ? (1 + rs) / (1 + ri) - 1 : null;
+        const kafelki = gl ? `<div class="liczby"><div><small>Linia na tydzień, ${NAZWA_Z[gl.w]}</small><b class="${kol(gl.kat)}">${proc(gl.kat, gl.w > 100 ? 2 : 1)}</b><small>${krotki ? "decyduje o miejscu na liście" : `${proc(gl.razem)} przez cały zakres`}</small></div><div><small>Kurs wobec linii</small><b>${proc(gl.z)}</b><small>${gdzie}</small></div>
+            <div${krotki ? ` title="${NERW}"` : ""}><small>Wahania wokół linii</small><b>± ${num((Math.exp(gl.s) - 1) * 100, 0)} %</b><small>${krotki ? (k.nerw ? nerw(k.nerw) + " wobec jej zwykłych ruchów" : "za krótka historia, żeby ocenić") : "typowe odchylenie kursu"}</small></div>${ok(nad) ? `<div><small>Wobec ${rynekN}, ${NAZWA_Z[gl.w]}</small><b class="${kol(nad)}">${proc(nad)}</b><small>${nad < 0 ? "słabsza od rynku" : "silniejsza od rynku"}</small></div>` : ""}</div>` : "";
+        return `<section id="wykresy"><div class="nag"><h2>Kurs i linia regresji</h2><span class="prawo oceny">${Object.entries(NAZWA_Z).map(([z, t]) => `<button data-zakres="${z}" aria-pressed="${+z === zakres}">${t}</button>`).join("")}${zakres === 30 ? "" : `<label><input type="checkbox" id="l30"${l30 ? " checked" : ""}> linia 30 tygodni</label>`}<label><input type="checkbox" id="tlo"${tlo ? " checked" : ""}> ${nazwy.join(" i ")}</label></span></div>
+            ${kafelki}
             <p class="mut male">Zmiana w procentach od ${esc(x[0])}, dla spółki i indeksów od tego samego tygodnia (z dywidendami).</p>${w1}${w2}
             ${zgodnosc(k)}
             <p class="mut male">Kanał, nerwowość i siła wobec rynku to tylko podgląd. ${k.info.typ === "ETF" || (k.wpis.mam && k.wpis.grupa === "wlasna") ? "To Twoja własna pozycja: zasady listy jej nie dotyczą." : "Kupujesz i sprzedajesz według miejsca na liście."}</p></section>`;
@@ -125,9 +201,18 @@
         const l = k.linie, s = k.szansa;
         if (!l.length) return "";
         return `<h3>Czy rośnie zgodnie w każdym zakresie?</h3>${s ? `<p>${s.uklad === "góra" ? "Tak: " : s.uklad === "dół" ? "Zgodnie w dół: " : "Nie: "}<b>${UKLAD[s.uklad]}</b>.</p>` : ""}
-            <div class="przew"><table><thead><tr><th>Zakres</th><th>Kierunek</th><th class="n">Tempo na tydzień</th><th class="n">Linia przez cały zakres</th><th class="n">Kurs wobec linii</th></tr></thead><tbody>${l.map((x) => `<tr><td>${NAZWA_Z[x.w]}</td><td class="${x.kat > 0 ? "plus" : "minus"}">${x.kat > 0 ? "▲ rośnie" : "▼ opada"}</td><td class="n"><b>${proc(x.kat, x.w > 100 ? 2 : 1)}</b></td><td class="n">${proc(x.razem)}</td><td class="n">${proc(x.z)}</td></tr>`).join("")}</tbody></table></div>
-            ${s ? `<div class="liczby"><div><small>Szansa, że kurs będzie wyżej za 6 miesięcy</small><b>${procent(s.m6 ?? s.zw6)}</b><small>zwykle ${procent(s.zw6)}</small></div><div><small>Szansa, że kurs będzie wyżej za rok</small><b>${procent(s.m12 ?? s.zw12)}</b><small>zwykle ${procent(s.zw12)}</small></div></div>
-            <p class="mut male">${ok(s.m6) ? `To częstość z przeszłości: tyle razy na 100 kurs był wyżej, gdy linie układały się tak samo (${k.t.endsWith(".WA") ? "GPW" : "duże spółki z USA"}, 2008–2026). „Zwykle” oznacza wszystkie spółki. Różnica jest mała, bo układ linii słabo przewiduje kurs.` : "Dla ETF-ów to częstość dla S&P 500 od 1957 r., bez względu na układ linii."} To nie jest gwarancja ani prognoza dla tej spółki.</p>` : ""}`;
+            <div class="przew"><table><thead><tr><th>Zakres</th><th>Kierunek</th><th class="n">Tempo na tydzień</th><th class="n">Linia przez cały zakres</th><th class="n">Kurs wobec linii</th></tr></thead><tbody>${l.map((x) => `<tr><td>${NAZWA_Z[x.w]}</td><td class="${x.kat > 0 ? "plus" : "minus"}">${x.kat > 0 ? "▲ rośnie" : "▼ opada"}</td><td class="n"><b>${proc(x.kat, x.w > 100 ? 2 : 1)}</b></td><td class="n">${proc(x.razem)}</td><td class="n">${proc(x.z)}</td></tr>`).join("")}</tbody></table></div>`;
+    }
+    function podsumowanie(k) {
+        const s = k.szansa, q = k.rozrzut, z = k.zgoda, sy = k.sygnaly || [], za = sy.filter((x) => x[1]).length, etf = k.info.typ === "ETF", grupa = etf ? "S&amp;P 500 od 1956 r." : k.t.endsWith(".WA") ? "GPW, 2008–2026" : "duże spółki z USA, 2008–2026";
+        if (!s && !q) return "";
+        const znak = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x)} %`;
+        return `<section><h2>Podsumowanie: jak kurs może się zachować przez rok</h2>
+            <div class="liczby">${s ? `<div><small>Wyżej niż dziś</small><b>${procent(s.m12 ?? s.zw12)}</b><small>zwykle ${procent(s.zw12)}</small></div>` : ""}${q ? `<div><small>Po drodze spadek o 20 % lub więcej</small><b class="minus">${q.spadek} %</b><small>szansa z historii</small></div><div><small>Zły rok (1 na 10)</small><b class="minus">${znak(q.zle)}</b><small>albo gorzej</small></div><div><small>Środek</small><b>${znak(q.srodek)}</b><small>połowa wyżej, połowa niżej</small></div><div><small>Dobry rok (1 na 10)</small><b class="plus">${znak(q.dobre)}</b><small>albo lepiej</small></div>` : ""}</div>
+            <p class="mut male">Tak zachowywały się w przeszłości ${etf ? "szerokie indeksy" : "spółki o podobnych wahaniach"} (${grupa}). To nie jest prognoza dla ${etf ? "tego funduszu" : "tej spółki"}.</p>
+            <h3>Co mówią wszystkie okresy i analitycy: ${za} z ${sy.length} za wzrostem</h3><ul class="syg">${sy.map((x) => `<li class="${x[1] ? "plus" : "minus"}">${x[1] ? "✓" : "✗"} <span>${esc(x[0])}</span></li>`).join("")}</ul>
+            ${z ? `<p><b>Kurs a prognozy analityków: ${{ tak: "zgodne", wyprzedza: "kurs wyprzedza wyniki", nie: "niezgodne" }[z.co]}.</b> Linia z 1 roku ${proc(z.kurs)}, prognozowany wzrost zysku ${proc(z.zysk)}: ${esc(z.opis)}.</p>` : etf ? "" : '<p class="mut">Brak prognoz albo rocznej historii, więc nie ma czego porównać.</p>'}
+            <p class="mut male">Uwaga: w teście na 106 tys. przypadków większa liczba zgodnych sygnałów <b>nie zwiększała</b> trafności. Kierunek na rok prawie nie zależy od układu linii; od wahań spółki zależy głównie to, jak daleko kurs może się ruszyć. Zmianę sentymentu ma ocenić analiza AI poniżej, dostaje wszystkie te dane.</p></section>`;
     }
     const pole = (n, v, k = "") => v === "–" ? "" : `<div><small>${n}</small><b class="${k}">${v}</b></div>`;
     const url = (u) => /^https?:\/\//.test(u || "") ? u : "";
@@ -164,7 +249,7 @@
               <p>1. Skopiuj prompt i wklej go do ChatGPT, Claude albo Gemini (z włączonym wyszukiwaniem).</p><textarea id="prompt" readonly aria-label="Prompt">${esc(k.prompt)}</textarea><p><button id="kopiuj" class="glowny">Kopiuj prompt</button> <span id="kop" class="mut"></span></p>
               <p>2. Wklej całą odpowiedź.</p><textarea id="odp" aria-label="Odpowiedź AI" placeholder='{"ticker": "${esc(k.t)}", "ocena_wzrostu": 4, …}'></textarea><p><button id="dodaj" class="glowny">Zapisz analizę</button> <span id="blad" class="blad" role="alert"></span></p></details>
             ${a.slice().reverse().map((x) => `<div class="ai"><div class="nag"><b>${x.ocena} / 5 — ${OCENY[x.ocena]}</b><span class="mut male">${esc(x.model)}, ${esc(x.data)}${x.pewnosc ? `, pewność: ${esc(x.pewnosc.replace("srednia", "średnia"))}` : ""}</span><button class="link male" data-usun="${esc(x.model)}">usuń</button></div>
-              <p>${esc(x.podsumowanie)}</p>${punkty("Dlaczego rośnie", x.powody)}${punkty("Co może napędzić dalej", x.naped)}${punkty("Ryzyka", x.ryzyka)}${x.koniec ? `<h3>Wzrost się kończy, jeśli</h3><p>${esc(x.koniec)}</p>` : ""}${punkty("Ważne daty", x.daty)}</div>`).join("")}
+              <p>${esc(x.podsumowanie)}</p>${x.sens || x.sentyment || x.szansa ? `<div class="liczby">${[["Czy to się składa w całość?", x.sens, x.sens_opis, { tak: "plus", nie: "minus" }], ["Sentyment", x.sentyment, x.sentyment_opis, { "poprawia się": "plus", "psuje się": "minus" }], ["Szansa wzrostu wobec zwykłej", x.szansa, x.szansa_opis, { "większa": "plus", mniejsza: "minus" }]].filter((e) => e[1]).map((e) => `<div><small>${e[0]}</small><b class="${e[3][e[1]] || ""}">${esc(e[1])}</b><small>${esc(e[2])}</small></div>`).join("")}</div>` : ""}${punkty("Dlaczego rośnie", x.powody)}${punkty("Co może napędzić dalej", x.naped)}${punkty("Ryzyka", x.ryzyka)}${x.koniec ? `<h3>Wzrost się kończy, jeśli</h3><p>${esc(x.koniec)}</p>` : ""}${punkty("Ważne daty", x.daty)}</div>`).join("")}
             <h3>Twoje notatki</h3><textarea id="notatka" aria-label="Twoje notatki" placeholder="Zapisuje się samo">${esc(w.notatka)}</textarea></section>`;
     }
     function karta(t) {
@@ -175,7 +260,7 @@
         return `<section><div class="nag"><h1>${esc(i.nazwa)}</h1><span class="mut">${esc(k.t)}${i.sektor ? ` · ${esc(i.sektor)}` : ""}${i.kraj ? ` · ${esc(i.kraj)}` : ""}</span><b>${cena(k.cena)} ${esc(i.waluta || "")}</b>
             <span class="prawo"><label><input type="checkbox" id="mam"${k.wpis.mam ? " checked" : ""}> mam w portfelu</label>${k.wpis.mam ? `<label>liczba akcji <input type="number" id="szt" min="0" step="any" value="${k.wpis.szt || ""}"></label>` : ""}<button id="odswiez">Odśwież</button></span></div>
             <p>${wl ? `${pillWl(k.stan)} ${esc(k.stan.opis)}${m && m.m ? ` · miejsce ${m.m} na liście` : ""}` : m ? `${m.m ? `<b>Miejsce ${m.m}</b> na liście ${k.t.endsWith(".WA") ? "GPW" : "USA"}` : `Nie ma jej na liście: <b>${esc(m.opis)}</b>`} ${pill({ ...m, poz: k.poz })}${k.poz && k.poz.szt && m.co === "trzymaj" ? ` ${nadmiar(k.poz)}` : ""}${k.maly_obrot ? ' <span class="minus">Mały obrót: używaj zleceń z limitem ceny.</span>' : ""}` : '<span class="mut">Pobierz listę, żeby zobaczyć miejsce tej spółki.</span>'}</p>
-            <p class="mut male">Dane z ${esc(k.pobrano)}.${k.stare ? ' <span class="blad">Brak połączenia, pokazuję ostatnio zapisane.</span>' : ""}${url(i.www) ? ` <a href="${esc(url(i.www))}" target="_blank" rel="noopener noreferrer">strona spółki</a>` : ""}</p></section>${wykresy(k)}${wskazniki(k)}${informacje(k)}${ai(k)}`;
+            <p class="mut male">Dane z ${esc(k.pobrano)}.${k.stare ? ' <span class="blad">Brak połączenia, pokazuję ostatnio zapisane.</span>' : ""}${url(i.www) ? ` <a href="${esc(url(i.www))}" target="_blank" rel="noopener noreferrer">strona spółki</a>` : ""}</p></section>${wykresy(k)}${podsumowanie(k)}${wskazniki(k)}${informacje(k)}${ai(k)}`;
     }
 
     // ---------- widok ----------
@@ -216,10 +301,11 @@
         if (!e.target.closest("#szukaj")) $("pod").hidden = true;
         if (d.usunpf) { if (confirm(`Usunąć ${d.usunpf} z portfela? Oceny i notatki zostaną.`)) { await api("zapisz", { t: d.usunpf, mam: false }); delete dane[d.usunpf]; wczytajPf(); } return; }
         if (e.target.closest("[data-pf]")) return;
-        if (tr) { if (widok === PF) zakres = 260; return otworz(tr.dataset.t); }
+        if (tr) return otworz(tr.dataset.t);
         if (!b) return;
-        if (d.widok != null) { widok = d.widok; if (!widok) await odswiezStan(); else rysuj(); if (widok === PF) wczytajPf(); }
+        if (d.widok != null) { widok = d.widok; if (!widok) await odswiezStan(); else rysuj(); if (widok === PF) { wczytajPf(); if (!pocztaU) api("poczta").then((u) => { pocztaU = u; rysTel(); }).catch(() => {}); } }
         else if (b.id === "pfodsw") wczytajPf(true);
+        else if (d.tel) eksport(d.tel);
         else if (d.podp2) { $("nt").value = d.podp2; $("pod2").hidden = true; $("ns").focus(); }
         else if (d.rynek) { rynek = d.rynek; await odswiezStan(); }
         else if (d.zamknij) { otwarte = otwarte.filter((t) => t !== d.zamknij); delete dane[d.zamknij]; if (widok === d.zamknij) widok = ""; await odswiezStan(); }
@@ -248,12 +334,18 @@
     });
     document.addEventListener("change", async (e) => {
         if (e.target.dataset.pf) { const t = e.target.closest("tr").dataset.t, p = e.target.dataset.pf; await api("zapisz", { t, [p]: p === "grupa" ? e.target.value : +e.target.value || null }); delete dane[t]; return wczytajPf(); }
+        if (e.target.id === "l30") { l30 = e.target.checked; $("wykresy").outerHTML = wykresy(dane[widok]); }
         if (e.target.id === "tlo") { tlo = e.target.checked; $("wykresy").outerHTML = wykresy(dane[widok]); }
         if (e.target.id !== "mam" && e.target.id !== "szt") return;
         const t = widok, k = dane[t]; await zapisz("zapisz", e.target.id === "szt" ? { szt: +e.target.value || null } : { mam: e.target.checked, nazwa: k.info.nazwa, mc: k.info.mc });
         const o = $("odp").value, n = await api("karta?t=" + encodeURIComponent(t)); dane[t] = n; if (widok === t) { rysuj(); $("odp").value = o; }
     });
     document.addEventListener("submit", async (e) => {
+        if (e.target.id === "poczta") {
+            e.preventDefault();
+            try { pocztaU = await api("poczta", { nadawca: $("pn").value, do: $("pd").value, haslo: $("ph").value, serwer: $("ps").value }); tel = { stan: pocztaU.haslo ? "Ustawienia zapisane." : "Zapisane, ale brakuje hasła do aplikacji.", pokaz: !pocztaU.haslo }; rysTel(); } catch (x) { tel = { ...tel, stan: x.message, blad: true, pokaz: true }; document.querySelector("#telefon [role=status]").textContent = x.message; }
+            return;
+        }
         if (e.target.id !== "nowa") return;
         e.preventDefault(); nrSzuk++;
         const c = { t: $("nt").value, szt: +$("ns").value || null, koszt: +$("nk").value || null };

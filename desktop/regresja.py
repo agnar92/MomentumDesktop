@@ -10,9 +10,14 @@ ZMIENNOSC = 0.25
 NADMIAR = 2           # pozycja za duża, gdy jest warta ponad 2 × tyle, ile wypada po równo (przy 10 spółkach 20 %)
 NERWY = {"USA": (1.08, 1.62), "GPW": (1.0, 1.44)}   # granice spokojna / zwykła / nerwowa: trzecie części wszystkich spółek w teście 2010–2026
 ZAKRESY = (30, 52, 104, 260)
+ZAKRES_NAZWA = {30: "30 tygodni", 52: "1 rok", 104: "2 lata", 260: "5 lat"}
 # % przypadków, w których kurs był wyżej po 6 i 12 miesiącach (etap 236: USA od 10 mld USD ze spółkami wycofanymi i GPW, 2008–2026)
 SZANSA = {"USA": {"zwykle": (61, 64), "góra": (63, 64), "krótka góra": (60, 65), "krótka dół": (59, 63), "dół": (57, 61)},
           "GPW": {"zwykle": (57, 60), "góra": (61, 64), "krótka góra": (60, 61), "krótka dół": (52, 56), "dół": (54, 60)}}
+# co działo się przez 12 miesięcy przy podobnej zmienności tygodniowej (etap 237, % ): górna granica zmienności, 1 na 10 najgorszych, środek, 1 na 10 najlepszych, jak często po drodze spadek o 20 %
+ROZRZUT = {"USA": ((0.025, -25, 8, 40, 23), (0.035, -25, 8, 41, 25), (0.045, -29, 8, 49, 30), (0.06, -32, 12, 64, 33), (9, -39, 21, 96, 34)),
+           "GPW": ((0.035, -27, 6, 56, 27), (0.045, -33, 8, 64, 33), (0.06, -37, 10, 88, 37), (9, -38, 18, 137, 41)),
+           "ETF": ((9, -13, 10, 28, 9),)}
 OBROT_MIN = 5e5       # GPW: mniejszy obrót tygodniowy (mediana z pół roku, zł) = ostrzeżenie
 
 
@@ -57,6 +62,56 @@ def szansa(ls, t, etf=False):
         return {"uklad": u, "m6": None, "m12": None, "zw6": 69, "zw12": 74}
     q = SZANSA["GPW" if t.endswith(".WA") else "USA"]
     return {"uklad": u, "m6": q[u][0], "m12": q[u][1], "zw6": q["zwykle"][0], "zw12": q["zwykle"][1]}
+
+
+def rozrzut(c, t, etf=False):
+    """Zakres wyników z przeszłości dla spółek o podobnej zmienności: {zm, zle, srodek, dobre, spadek} albo None. ETF: S&P 500 od 1956 r."""
+    c = c[-53:]
+    if len(c) < 53 or any(not x or x <= 0 for x in c):
+        return None
+    r = [math.log(b / a) for a, b in zip(c, c[1:])]
+    sr = sum(r) / len(r)
+    zm = math.sqrt(sum((x - sr) ** 2 for x in r) / len(r))
+    q = next(x for x in ROZRZUT["ETF" if etf else "GPW" if t.endswith(".WA") else "USA"] if zm <= x[0])
+    return {"zm": zm, "zle": q[1], "srodek": q[2], "dobre": q[3], "spadek": q[4]}
+
+
+def sila(s, indeks, n):
+    """Wynik spółki wobec indeksu z ostatnich n tygodni (0,1 = o 10 % lepsza) albo None."""
+    m = dict(zip(indeks["d"], indeks["c"])) if indeks else {}
+    if len(s["c"]) < n:
+        return None
+    a, b = m.get(s["d"][-n]), m.get(s["d"][-1])
+    return (s["c"][-1] / s["c"][-n]) / (b / a) - 1 if a and b else None
+
+
+def zgoda_prognoz(ls, prog):
+    """Czy kurs (linia z 1 roku) i prognozy zysku na przyszły rok idą w tę samą stronę: {co: tak / wyprzedza / nie, opis, kurs, zysk} albo None."""
+    ln = next((x for x in ls if x["w"] == 52), None)
+    z = next(((prog or {})[k] for k in ("zysk1", "zysk0", "przych1") if (prog or {}).get(k) is not None), None)
+    if not ln or z is None:
+        return None
+    a = ln["razem"]
+    if a > 0 and z > 0:
+        co, op = ("wyprzedza", "kurs rośnie dużo szybciej niż prognozowany zysk, więc rośnie głównie wycena") if a > 2 * z and a - z > 0.2 else ("tak", "kurs i prognozowany zysk rosną podobnie")
+    elif a <= 0 and z <= 0:
+        co, op = "tak", "kurs i prognozowany zysk spadają"
+    else:
+        co, op = "nie", "kurs rośnie, choć zysk ma spaść" if a > 0 else "kurs spada, choć zysk ma rosnąć"
+    return {"co": co, "opis": op, "kurs": a, "zysk": z}
+
+
+def sygnaly(ls, wobec, nazwa, prog):
+    """Wszystko, co mówi za wzrostem albo przeciw: [[nazwa, tak / nie]]. Sama lista: liczba zgodnych sygnałów nie zwiększała w teście trafności."""
+    o = [[f"linia {ZAKRES_NAZWA[x['w']]} rośnie", x["kat"] > 0] for x in ls]
+    if ls and ls[0]["w"] == TYG:
+        o.append(["kurs nie spadł pod kanał", math.log(1 + ls[0]["z"]) >= -2 * max(ls[0]["s"], 0.005)])
+    if wobec is not None:
+        o.append([f"silniejsza niż {nazwa} (30 tygodni)", wobec > 0])
+    for k, n in (("przych1", "analitycy: przychody w przyszłym roku wzrosną"), ("zysk1", "analitycy: zysk w przyszłym roku wzrośnie"), ("rew", "analitycy podnieśli prognozę zysku (90 dni)")):
+        if (prog or {}).get(k) is not None:
+            o.append([n, prog[k] > 0])
+    return o
 
 
 def ocena_linii(ls, indeks, nazwa, etf=False):

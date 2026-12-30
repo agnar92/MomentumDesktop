@@ -8,6 +8,7 @@
     // na telefonie węższy układ współrzędnych, żeby tekst osi nie malał przy skalowaniu SVG do ekranu
     const szerokosc = (o) => {
         const w = o.szer || 560;
+        if (WY.waski) return Math.min(w, 400);   // plik na telefon
         return typeof root.matchMedia === "function" && root.matchMedia("(max-width: 760px)").matches ? Math.min(w, 400) : w;
     };
 
@@ -97,8 +98,8 @@
         }
         xs.forEach((i) => { s += `<text x="${sx(i)}" y="${H - 8}" class="os-t" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc((o.xfmt || String)(o.x[i]))}</text>`; });
         if (o.pasmo) {
-            const g = o.pasmo.gora, d = o.pasmo.dol, ix = g.map((_, i) => i).filter((i) => ok(g[i]) && ok(d[i])), st = (c) => o.pasmo.kolor ? ` style="${c}:${o.pasmo.kolor}"` : "", pk = (a) => (i) => `${sx(i).toFixed(1)},${sy(a[i]).toFixed(1)}`;
-            if (ix.length > 1) s += `<path d="M${ix.map(pk(g)).join("L")}L${ix.slice().reverse().map(pk(d)).join("L")}Z" class="pasmo"${st("fill")}/><path d="${sciezka(g)}" class="pasmo-kr"${st("stroke")}/><path d="${sciezka(d)}" class="pasmo-kr"${st("stroke")}/>`;
+            const g = o.pasmo.gora, d = o.pasmo.dol, ix = g.map((_, i) => i).filter((i) => ok(g[i]) && ok(d[i])), pk = (a) => (i) => `${sx(i).toFixed(1)},${sy(a[i]).toFixed(1)}`;
+            if (ix.length > 1) s += `<path d="M${ix.map(pk(g)).join("L")}L${ix.slice().reverse().map(pk(d)).join("L")}Z" class="pasmo"/><path d="${sciezka(g)}" class="pasmo-kr"/><path d="${sciezka(d)}" class="pasmo-kr"/>`;
         }
         (o.poziomy || []).forEach((p) => { if (!ok(p.v)) return; s += `<line x1="${L}" x2="${W - R}" y1="${sy(p.v)}" y2="${sy(p.v)}" class="poziom"/><text x="${W - R + 6}" y="${sy(p.v) + 4}" class="os-t">${esc(p.nazwa)}</text>`; });
         // o.ohlc {o, h, l, c}: słupki (kreska min–maks, z lewej otwarcie, z prawej zamknięcie)

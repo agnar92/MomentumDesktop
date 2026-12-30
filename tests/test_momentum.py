@@ -369,6 +369,8 @@ def test_wskazniki():
         balance_sheet = pd.DataFrame({"b": [150.0, 75, 160]}, index=["Stockholders Equity", "Total Debt", "Invested Capital"])
         ttm_cashflow = pd.DataFrame({"t": [-5.0]}, index=["Free Cash Flow"])
     assert dane._wskazniki(Y()) == {"przych5": [1.0, 2], "przych1": [0.25, "rok"], "zysk1": [0.5, "rok"], "roe": [0.2], "de": [0.5], "roic": [pytest.approx(0.2)], "fcf": [-5.0]}
+    Y.income_stmt = pd.DataFrame({"b": [200.0], "a": [0.0], "z": [100.0]}, index=["Total Revenue"])
+    assert "przych1" not in dane._wskazniki(Y()) and dane._wskazniki(Y())["przych5"] == [1.0, 2]
     assert dane._wskazniki(object()) is None
 
 

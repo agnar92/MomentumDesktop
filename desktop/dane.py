@@ -229,7 +229,9 @@ def _wskazniki(y, peg=None):
     kw, dl, ik, fc = wz(bil, "Stockholders Equity"), wz(bil, "Total Debt"), wz(bil, "Invested Capital"), wz(cf, "Free Cash Flow")
     o = {}
     if len(p) > 1 and p[-1] > 0:
-        o["przych5"], o["przych1"] = [p[0] / p[-1] - 1, len(p) - 1], [p[0] / p[1] - 1, "rok"]
+        o["przych5"] = [p[0] / p[-1] - 1, len(p) - 1]
+    if len(p) > 1 and p[1] > 0:   # bywa rok z zerowymi przychodami
+        o["przych1"] = [p[0] / p[1] - 1, "rok"]
     if len(z) > 1 and z[1] > 0:
         o["zysk1"] = [z[0] / z[1] - 1, "rok"]
     if kw and kw[0] > 0:

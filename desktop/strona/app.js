@@ -89,7 +89,7 @@
     let tel = { stan: "", blad: false, trwa: false }, pocztaU = null;
     function naTelefon() {
         const u = pocztaU || {}, gotowa = u.do && u.haslo;
-        return `<section id="telefon"><h2>Na telefon</h2><p class="mut male">Program zrobi jeden plik z portfelem, kartami Twoich spółek i listami USA i GPW. Otworzysz go na iPhonie bez internetu.</p>
+        return `<section id="telefon"><h2>Na telefon</h2><p class="mut male">Program zrobi jeden plik z portfelem i listami USA i GPW. Dotykasz spółki i widzisz całą jej kartę: wykresy, podsumowanie, wskaźniki i analizę AI. Działa na iPhonie bez internetu.</p>
             <p><button data-tel="plik" class="glowny"${tel.trwa ? " disabled" : ""}>Zapisz plik</button> <button data-tel="mail"${tel.trwa ? " disabled" : ""}>Wyślij na maila${gotowa ? ` (${esc(u.do)})` : ""}</button> <button data-tel="folder">Pokaż folder</button></p><p class="${tel.blad ? "blad" : ""}" role="status">${esc(tel.stan)}</p>
             <details${gotowa || !tel.pokaz ? "" : " open"}><summary>Ustawienia poczty</summary><form id="poczta" autocomplete="off"><div class="pole"><label for="pn">Twój adres (z niego wysyłamy)</label><input id="pn" type="email" value="${esc(u.nadawca)}" required></div><div class="pole"><label for="pd">Wyślij na adres</label><input id="pd" type="email" value="${esc(u.do)}" required></div>
             <div class="pole"><label for="ph">Hasło do aplikacji${u.haslo ? " (zapisane)" : ""}</label><input id="ph" type="password" autocomplete="new-password"></div><div class="pole"><label for="ps">Serwer SMTP (zwykle puste)</label><input id="ps" value="${esc(u.serwer)}" placeholder="smtp.firma.pl:587"></div><button>Zapisz</button></form>
@@ -117,20 +117,31 @@
     async function zrobStrone() {
         const postep = (t) => { tel = { stan: t, trwa: true }; rysTel(); }, brak = [];
         postep("Zbieram portfel…"); pf = await api("portfel");
-        const karty = [];
-        for (const [i, w] of pf.rows.entries()) {
-            postep(`Karty spółek: ${i + 1} z ${pf.rows.length}`);
-            try { karty.push([w, await api("karta?t=" + encodeURIComponent(w.t))]); } catch { karty.push([w, null]); brak.push(w.t); }
-        }
         const listy = []; for (const r of ["USA", "GPW"]) listy.push([r, await api("stan?rynek=" + r)]);
+        // karty wszystkich spółek z portfela i obu list; po 3 naraz, żeby Yahoo i Finviz nie odcięły programu (świeże karty są z dysku)
+        const kolejka = [...new Set([...pf.rows, ...listy.flatMap((l) => l[1].rows)].map((w) => w.t))], ile = kolejka.length, karty = {};
+        const pracuj = async () => {
+            while (kolejka.length) {
+                const t = kolejka.shift();
+                for (let i = 0; i < 2 && !karty[t]; i++) try { karty[t] = await api("karta?t=" + encodeURIComponent(t)); } catch { await new Promise((f) => setTimeout(f, 1500)); }
+                if (!karty[t]) brak.push(t);
+                postep(`Karty spółek: ${Object.keys(karty).length + brak.length} z ${ile} (pierwszy raz trwa to kilka minut)`);
+            }
+        };
+        postep(`Karty spółek: 0 z ${ile}`); await Promise.all([pracuj(), pracuj(), pracuj()]);
         const css = await (await fetch("style.css")).text();
         const oc = (w) => { const d = document.createElement("table"); d.innerHTML = wierszPf(w); return d.querySelector(".pill") ? d.querySelector(".pill").outerHTML : ""; };
-        const poz = karty.map(([w, k]) => `<details class="tel"><summary><b>${esc(w.n)}</b> ${oc(w)}<small>${ok(w.wart) ? `${zl(w.wart)} zł, ${num(w.u * 100, 0)} % portfela` : esc(w.t)}${ok(w.zysk) ? `, zysk <span class="${kol(w.zysk)}">${proc(w.zysk)}</span>` : ""}${w.stan ? `<br>${esc(w.stan.opis)}` : w.m ? `<br>${esc(w.m.opis)}` : ""}</small>${strzalki(w.linie)}</summary>${k ? kartaStat(k) : '<p class="blad">Nie udało się pobrać karty tej spółki.</p>'}</details>`).join("");
-        const lis = listy.map(([r, s]) => `<section><h2>Lista ${r}</h2>${s.data ? `<p class="mut male">Pobrano ${esc(s.data)}. Kup z miejsc 1–10, trzymaj do 30.</p><table><thead><tr><th>#</th><th>Spółka</th><th class="n">Na tydzień</th></tr></thead><tbody>${s.rows.map((w) => `<tr><td><b>${w.m || "–"}</b>${ruch(w)}</td><td>${esc(w.n)}<small>${esc(w.t)}${w.nerw ? ` · ${esc(w.nerw.co)}` : ""}${w.mam ? " · <b>masz</b>" : ""}${w.co === "sprzedaj" ? ' · <b class="minus">sprzedaj</b>' : ""}</small></td><td class="n"><b>${proc(w.kt, 1)}</b></td></tr>`).join("")}</tbody></table>` : '<p class="mut">Lista nie jest pobrana.</p>'}</section>`).join("");
+        // każda spółka = <details>, które po otwarciu zajmuje cały ekran (sam CSS)
+        const widokT = (t, naglowek) => `<details class="tel"><summary><span class="wroc">‹ Wróć</span>${naglowek}</summary><div class="ekran">${karty[t] ? kartaStat(karty[t]) : '<p class="blad">Nie udało się pobrać karty tej spółki.</p>'}</div></details>`;
+        const poz = pf.rows.map((w) => widokT(w.t, `<b>${esc(w.n)}</b> ${oc(w)}<small>${ok(w.wart) ? `${zl(w.wart)} zł, ${num(w.u * 100, 0)} % portfela` : esc(w.t)}${ok(w.zysk) ? `, zysk <span class="${kol(w.zysk)}">${proc(w.zysk)}</span>` : ""}${w.stan ? `<br>${esc(w.stan.opis)}` : w.m ? `<br>${esc(w.m.opis)}` : ""}</small>${strzalki(w.linie)}`)).join("");
+        const lis = listy.map(([r, s]) => `<h2 class="tyt">Lista ${r}</h2>${s.data ? `<p class="mut male">Pobrano ${esc(s.data)}. Kup z miejsc 1–10, trzymaj do 30. Dotknij spółki, żeby zobaczyć całą kartę.</p>${s.rows.map((w, i) => `${w.m > 10 && i && s.rows[i - 1].m <= 10 ? '<p class="mut male">Miejsca 11–30: nie kupuj, ale jeśli masz, trzymaj</p>' : ""}${widokT(w.t, `<span class="wt"><b>${w.m || "–"}</b><span><b>${esc(w.n)}</b><small>${esc(w.t)}${w.nerw ? ` · ${nerw(w.nerw)}` : ""}${w.mam ? " · <b>masz</b>" : ""}${w.co === "sprzedaj" ? ' · <b class="minus">sprzedaj</b>' : ""}</small></span><span class="n"><b>${proc(w.kt, 1)}</b>${ruch(w)}</span></span>`)}`).join("")}` : '<p class="mut">Lista nie jest pobrana.</p>'}`).join("");
         const g = doStatycznej(portfel()), gora = [...g.querySelector("section").children].filter((e) => !e.matches(".nag, .przew, #pfblad, h2 ~ .mut")).map((e) => e.outerHTML).join("");
         const kiedy = new Date().toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" });
-        return { brak, html: `<!doctype html>\n<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Momentum, ${esc(kiedy)}</title><style>${css}
-main { padding: 12px; max-width: 760px; } details.tel { background: var(--karta); border: 1px solid var(--linia); border-radius: 14px; padding: 12px 14px; margin: 0 0 10px; } details.tel > summary { font-size: 16px; } details.tel > summary small { display: block; color: var(--tekst2); margin: 2px 0; } details.tel section { border: 0; padding: 10px 0; margin: 0; border-top: 1px solid var(--linia); border-radius: 0; } .strz { display: inline-flex; }</style></head><body><main><section><h1>Mój portfel</h1><p class="mut male">Stan z ${esc(kiedy)}</p>${pf.rows.length ? gora : "<p>Portfel jest pusty.</p>"}</section>${poz}${lis}<p class="mut male">Informacja, nie porada inwestycyjna.</p></main></body></html>` };
+        return { brak, html: `<!doctype html>\n<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Momentum, ${esc(kiedy)}</title><style>${css}
+main { padding: 12px; max-width: 760px; } details.tel { background: var(--karta); border: 1px solid var(--linia); border-radius: 12px; margin: 0 0 8px; } details.tel > summary { list-style: none; padding: 11px 14px; font-size: 16px; -webkit-tap-highlight-color: transparent; } details.tel > summary::-webkit-details-marker { display: none; }
+details.tel > summary small { display: block; color: var(--tekst2); margin: 2px 0; } details.tel > summary small.plus { color: var(--dobry); } details.tel > summary small.minus { color: var(--zly); } .wroc { display: none; } .wt { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: center; } .tyt { margin: 22px 0 4px; font-size: 20px; }
+details.tel[open] { position: fixed; inset: 0; z-index: 9; margin: 0; border: 0; border-radius: 0; background: var(--tlo); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; } details.tel[open] > summary { position: sticky; top: 0; z-index: 2; background: var(--karta); border-bottom: 1px solid var(--linia); padding-top: max(11px, env(safe-area-inset-top)); } details.tel[open] .wroc { display: block; color: var(--akcent); font-weight: 600; margin-bottom: 4px; }
+.ekran th, .ekran td { padding: 6px 4px; font-size: 13px; } .ekran { padding: 12px 12px 40px; max-width: 760px; margin: 0 auto; } .strz { display: inline-flex; }</style></head><body><main><section><h1>Mój portfel</h1><p class="mut male">Stan z ${esc(kiedy)}</p>${pf.rows.length ? gora : "<p>Portfel jest pusty.</p>"}</section>${poz}${lis}<p class="mut male">Informacja, nie porada inwestycyjna.</p></main></body></html>` };
     }
     async function eksport(co) {
         if (co === "folder") { const f = await api("eksport/folder", {}); tel = { stan: `Pliki są w folderze ${f.folder}` }; return rysTel(); }
@@ -139,7 +150,7 @@ main { padding: 12px; max-width: 760px; } details.tel { background: var(--karta)
             const s = await zrobStrone();
             tel = { stan: co === "mail" ? "Wysyłam…" : "Zapisuję…", trwa: true }; rysTel();
             const o = await api("eksport", { html: s.html, wyslij: co === "mail" });
-            tel = { stan: `${o.wyslano ? `Wysłano na ${pocztaU.do}. ` : ""}Plik: ${o.plik}${s.brak.length ? `. Bez kart: ${s.brak.join(", ")}` : ""}` };
+            tel = { stan: `${o.wyslano ? `Wysłano na ${pocztaU.do}. ` : ""}Plik: ${o.plik}${s.brak.length ? `. Nie udało się pobrać kart: ${s.brak.join(", ")}` : ""}` };
         } catch (e) { tel = { stan: e.message, blad: true }; }
         rysTel();
     }

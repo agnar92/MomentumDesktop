@@ -92,10 +92,10 @@
     }
 
     // ---------- karta ----------
-    const F = { kurs: "var(--tekst)", linia: "var(--s2)", dluga: "#8b6fd6", QQQ: "var(--s1)", SPY: "var(--dobry)", WIG: "var(--s1)" };
+    const F = { kurs: "var(--tekst)", linia: "var(--s2)", QQQ: "var(--s1)", SPY: "var(--dobry)", WIG: "var(--s1)" };
     const cena = (x) => ok(x) ? num(x, x >= 100 ? 0 : x >= 10 ? 1 : 2) : "–", mies = (d) => `${d.slice(5, 7)}.${d.slice(0, 4)}`;
     const leg = (l) => `<div class="legenda">${l.map(([k, t]) => `<span style="--k:${k}">${t}</span>`).join("")}</div>`;
-    let zakres = 52, tlo = true;   // tlo = indeksy na wykresie
+    let zakres = 30, tlo = true;   // tlo = indeksy na wykresie
     function wykresy(k) {
         // wszystko jako zmiana od pierwszego widocznego tygodnia (jak skala procentowa w TradingView): 1 = 0 %; skala logarytmiczna, więc linia regresji jest prosta
         const q = k.kurs, nazwy = ["QQQ", "SPY", "WIG"].filter((x) => q.indeksy[x]), n = q.x.length, od = Math.max(0, n - zakres), baza = q.c[od], x = q.x.slice(od), pr = (v) => Math.abs(v - 1) < 0.005 ? "0 %" : proc(v - 1);
@@ -104,19 +104,22 @@
         const ost = (v) => v.filter(ok).slice(-1)[0], kurs = sk(q.c), war = (v) => cena(v * baza), slupki = x.length <= 104;
         const xTicks = [0, 1, 2, 3, 4, 5].map((i) => Math.round(i * (x.length - 1) / 5)), rys = (o) => WY.linia(Object.assign({ szer: 1180, prawy: 118, x, xfmt: mies, fmt: pr, kolorPodpisow: true, log: true, xTicks }, o));
         const ind = tlo ? nazwy.map((t) => [t, q.indeksy[t]]).filter(([, v]) => v.some(ok)).map(([t, v]) => { const w = indeks(v); return { v: w, kolor: F[t], nazwa: t, szer: 1.5, etykieta: `${t} ${pr(ost(w))}` }; }) : [];
-        // linia regresji wybranego zakresu (z kanałem); przy dłuższych zakresach także linia z 30 tygodni, bo ona decyduje o miejscu
+        // linia regresji wybranego zakresu (z kanałem)
         const wart = (l, m = 0) => sk(q.x.map((_, i) => i < n - l.n ? null : l.v0 * Math.pow(l.v1 / l.v0, (i - n + l.n) / (l.n - 1)) * Math.exp(m * l.s)));
-        const kr = k.linie.find((l) => l.w === 30), gl = k.linie.find((l) => l.w === zakres) || k.linie[k.linie.length - 1], dl = gl && gl.w !== 30, kolGl = dl ? F.dluga : F.linia;
-        const w1 = gl ? rys({ tytul: `Kurs, linia regresji (${NAZWA_Z[gl.w]}) i kanał`, wys: 440, pasmo: { dol: wart(gl, -2), gora: wart(gl, 2), kolor: kolGl }, ohlc: slupki ? { o: sk(q.o || q.c), h: sk(q.h), l: sk(q.l), c: kurs } : null,
-            serie: [...ind, { v: wart(gl), kolor: kolGl, nazwa: `Linia, ${NAZWA_Z[gl.w]}`, szer: 3.5, koniec: false, fmt: war }, ...(dl && kr ? [{ v: wart(kr), kolor: F.linia, nazwa: "Linia, 30 tygodni", szer: 3, koniec: false, fmt: war }] : []), { v: kurs, kolor: F.kurs, nazwa: "Kurs", szer: slupki ? 1.8 : 1.6, fmt: (v) => `${war(v)} (${pr(v)})`, etykieta: `${k.t} ${pr(ost(kurs))}` }] })
-            + leg([[F.kurs, slupki ? "kurs (linia: zamknięcia, kreski: zakres tygodnia)" : "kurs"], [kolGl, `linia regresji: ${NAZWA_Z[gl.w]}`], ...(dl && kr ? [[F.linia, "linia: 30 tygodni"]] : []), [`color-mix(in srgb, ${kolGl} 35%, transparent)`, "kanał: tu mieści się ok. 95 % tygodni"], ...ind.map((s) => [s.kolor, s.nazwa])]) : '<p class="mut">Za mało notowań na linię z 30 tygodni.</p>';
+        const gl = k.linie.find((l) => l.w === zakres) || k.linie[k.linie.length - 1];
+        const w1 = gl ? rys({ tytul: `Kurs, linia regresji (${NAZWA_Z[gl.w]}) i kanał`, wys: 440, pasmo: { dol: wart(gl, -2), gora: wart(gl, 2) }, ohlc: slupki ? { o: sk(q.o || q.c), h: sk(q.h), l: sk(q.l), c: kurs } : null,
+            serie: [...ind, { v: wart(gl), kolor: F.linia, nazwa: `Linia, ${NAZWA_Z[gl.w]}`, szer: 3.5, koniec: false, fmt: war }, { v: kurs, kolor: F.kurs, nazwa: "Kurs", szer: slupki ? 1.8 : 1.6, fmt: (v) => `${war(v)} (${pr(v)})`, etykieta: `${k.t} ${pr(ost(kurs))}` }] })
+            + leg([[F.kurs, slupki ? "kurs (linia: zamknięcia, kreski: zakres tygodnia)" : "kurs"], [F.linia, `linia regresji: ${NAZWA_Z[gl.w]}`], ["color-mix(in srgb, var(--s2) 35%, transparent)", "kanał: tu mieści się ok. 95 % tygodni"], ...ind.map((s) => [s.kolor, s.nazwa])]) : '<p class="mut">Za mało notowań na linię z 30 tygodni.</p>';
         // siła wobec rynku: kurs ÷ indeks, 0 % = tak samo jak rynek
         const wzg = kurs.map((v, i) => { const y = q.indeksy[rynekN] && q.indeksy[rynekN][od + i]; return ok(v) && ok(y) ? v / y : null; }), b0 = wzg.find(ok), sila = wzg.map((v) => ok(v) ? v / b0 : null);
         const w2 = b0 ? `<h3>Siła wobec rynku (${rynekN})</h3><p class="mut male">Linia w górę = spółka rośnie szybciej niż ${rynekN}. Linia w dół = rynek jest lepszy.</p>` + rys({ tytul: `Siła wobec ${rynekN}`, wys: 190, poziomy: [{ v: 1, nazwa: "" }], serie: [{ v: sila, kolor: F.QQQ, nazwa: `Wobec ${rynekN}`, szer: 2.2, etykieta: pr(ost(sila)) }] }) : "";
-        const odch = kr ? Math.log(1 + k.z) / k.s : 0, gdzie = odch > 2 ? "nad kanałem" : odch < -2 ? "pod kanałem" : "w kanale";
-        const wsp = (v, t) => { const a = v && v[n - 1], b = v && v[n - 1 - t]; return ok(a) && ok(b) ? a / b - 1 : null; }, r6 = wsp(q.c, 26), i6 = wsp(q.indeksy[rynekN], 26), nad = ok(r6) && ok(i6) ? (1 + r6) / (1 + i6) - 1 : null;
+        // kafelki dla linii wybranego zakresu, tak samo jak dla 30 tygodni
+        const odch = gl ? Math.log(1 + gl.z) / Math.max(gl.s, 0.005) : 0, gdzie = odch > 2 ? "nad kanałem" : odch < -2 ? "pod kanałem" : "w kanale", krotki = gl && gl.w === 30;
+        const wsp = (v) => { const a = v && v[n - 1], b = v && gl && v[n - gl.n]; return ok(a) && ok(b) ? a / b - 1 : null; }, rs = wsp(q.c), ri = wsp(q.indeksy[rynekN]), nad = ok(rs) && ok(ri) ? (1 + rs) / (1 + ri) - 1 : null;
+        const kafelki = gl ? `<div class="liczby"><div><small>Linia na tydzień, ${NAZWA_Z[gl.w]}</small><b class="${kol(gl.kat)}">${proc(gl.kat, gl.w > 100 ? 2 : 1)}</b><small>${krotki ? "decyduje o miejscu na liście" : `${proc(gl.razem)} przez cały zakres`}</small></div><div><small>Kurs wobec linii</small><b>${proc(gl.z)}</b><small>${gdzie}</small></div>
+            <div${krotki ? ` title="${NERW}"` : ""}><small>Wahania wokół linii</small><b>± ${num((Math.exp(gl.s) - 1) * 100, 0)} %</b><small>${krotki ? (k.nerw ? nerw(k.nerw) + " wobec jej zwykłych ruchów" : "za krótka historia, żeby ocenić") : "typowe odchylenie kursu"}</small></div>${ok(nad) ? `<div><small>Wobec ${rynekN}, ${NAZWA_Z[gl.w]}</small><b class="${kol(nad)}">${proc(nad)}</b><small>${nad < 0 ? "słabsza od rynku" : "silniejsza od rynku"}</small></div>` : ""}</div>` : "";
         return `<section id="wykresy"><div class="nag"><h2>Kurs i linia regresji</h2><span class="prawo oceny">${Object.entries(NAZWA_Z).map(([z, t]) => `<button data-zakres="${z}" aria-pressed="${+z === zakres}">${t}</button>`).join("")}<label><input type="checkbox" id="tlo"${tlo ? " checked" : ""}> ${nazwy.join(" i ")}</label></span></div>
-            ${kr ? `<div class="liczby"><div><small>Linia na tydzień</small><b class="${kol(k.kt)}">${proc(k.kt, 1)}</b><small>decyduje o miejscu</small></div><div><small>Kurs wobec linii</small><b>${proc(k.z)}</b><small>${gdzie}</small></div><div title="${NERW}"><small>Nerwowość</small><b>${nerw(k.nerw)}</b><small>${k.nerw ? { spokojna: "waha się mniej niż zwykle", "zwykła": "waha się jak zwykle", nerwowa: "waha się mocniej niż zwykle" }[k.nerw.co] : "za krótka historia"}</small></div>${ok(nad) ? `<div><small>Wobec ${rynekN}, 6 miesięcy</small><b class="${kol(nad)}">${proc(nad)}</b><small>${nad < 0 ? "słabsza od rynku" : "silniejsza od rynku"}</small></div>` : ""}</div>` : ""}
+            ${kafelki}
             <p class="mut male">Zmiana w procentach od ${esc(x[0])}, dla spółki i indeksów od tego samego tygodnia (z dywidendami).</p>${w1}${w2}
             ${zgodnosc(k)}
             <p class="mut male">Kanał, nerwowość i siła wobec rynku to tylko podgląd. ${k.info.typ === "ETF" || (k.wpis.mam && k.wpis.grupa === "wlasna") ? "To Twoja własna pozycja: zasady listy jej nie dotyczą." : "Kupujesz i sprzedajesz według miejsca na liście."}</p></section>`;
@@ -216,7 +219,7 @@
         if (!e.target.closest("#szukaj")) $("pod").hidden = true;
         if (d.usunpf) { if (confirm(`Usunąć ${d.usunpf} z portfela? Oceny i notatki zostaną.`)) { await api("zapisz", { t: d.usunpf, mam: false }); delete dane[d.usunpf]; wczytajPf(); } return; }
         if (e.target.closest("[data-pf]")) return;
-        if (tr) { if (widok === PF) zakres = 260; return otworz(tr.dataset.t); }
+        if (tr) return otworz(tr.dataset.t);
         if (!b) return;
         if (d.widok != null) { widok = d.widok; if (!widok) await odswiezStan(); else rysuj(); if (widok === PF) wczytajPf(); }
         else if (b.id === "pfodsw") wczytajPf(true);

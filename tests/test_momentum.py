@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import sys
 import threading
 import time
 import urllib.error
@@ -381,6 +382,12 @@ def test_prognozy(monkeypatch):
     assert dane._prognozy(Y(), "X", {}) == {"przych0": 0.1, "przych1": 0.2, "zysk0": 0.3, "rew": pytest.approx(0.1), "n": 8, "zrodlo": "Yahoo"}
     monkeypatch.setattr(dane, "_z_finviz", lambda s: {"prognozy": {"zysk1": 0.2, "zrodlo": "Finviz"}})
     assert dane._prognozy(object(), "X")["zrodlo"] == "Finviz" and dane._prognozy(object(), "X.WA") is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI jest tylko w Windows")
+def test_szyfrowanie_hasla():
+    x = poczta.ukryj("próba ź 1")
+    assert x and "próba" not in x and poczta.odkryj(x) == "próba ź 1" and poczta.odkryj("AAAA") == ""
 
 
 def test_eksport_i_poczta(api, monkeypatch):

@@ -24,17 +24,24 @@ def static_dir():
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "desktop" / "strona"
 
 
+def rynek(t):
+    return "GPW" if t.endswith(".WA") else "USA"
+
+
+LISTY = {"USA": "lista", "GPW": "lista_gpw"}   # plik ostatniego skanu
+
+
 def dzis():
     return dt.date.today().isoformat()
 
 
 class Api:
-    """`store.cache("lista")` = ostatni skan, `store.cache("spolki")` = {ticker: {mam, nazwa, mc, ocena, notatka, analizy}}, data/karty/ = pobrane karty."""
+    """`store.cache("lista")` i `lista_gpw` = ostatnie skany, `wig` = notowania indeksu WIG, `spolki` = {ticker: {mam, szt, nazwa, mc, ocena, notatka, analizy}}, data/karty/ = pobrane karty."""
 
     def __init__(self, store, zrodlo=dane):
         self.store, self.zrodlo = store, zrodlo
-        self.lock = threading.RLock()
-        self.zad = {"trwa": False, "postep": 0.0, "log": "", "blad": ""}
+        self.lock, self.wig_lock = threading.RLock(), threading.Lock()
+        self.zad = {"trwa": False, "rynek": "USA", "postep": 0.0, "log": "", "blad": ""}
         self.last_ping = time.time()
 
     # ---------- odczyt ----------
@@ -43,23 +50,51 @@ class Api:
 
     def _wpis(self, t):
         w = self._wpisy().get(t, {})
-        return {"mam": bool(w.get("mam")), "ocena": w.get("ocena"), "notatka": w.get("notatka", ""), "analizy": w.get("analizy", [])}
+        return {"mam": bool(w.get("mam")), "szt": w.get("szt"), "ocena": w.get("ocena"), "notatka": w.get("notatka", ""), "analizy": w.get("analizy", [])}
 
-    def stan(self):
-        ls, sp = self.store.cache("lista"), self._wpisy()
+    def _lista(self, r):
+        return self.store.cache(LISTY[r if r in LISTY else "USA"])
+
+    def _wig(self):
+        """Tygodnie WIG; notowania z ostatnich 12 godzin nie są pobierane ponownie, bez połączenia z BiznesRadar zostają ostatnie zapisane."""
+        with self.wig_lock:
+            z = self.store.cache("wig")
+            if time.time() - z.get("czas", 0) > SWIEZE:
+                try:
+                    z = {"czas": time.time(), "dni": self.zrodlo.wig_dzienny(z.get("dni"))}
+                    self.store.save_cache("wig", z)
+                except Exception:   # następna próba za 10 minut, żeby każda karta nie czekała na niedziałający serwis
+                    z = {"czas": time.time() - SWIEZE + SWIEZE_NIEPELNE, "dni": z.get("dni") or dane._start()["dni"]}
+                    self.store.save_cache("wig", z)
+            return dane.wig_tygodnie(z["dni"])
+
+    def _pozycje(self, r, sp, rows):
+        """(udziały i nadwyżki trzymanych spółek z rynku `r`, tickery bez liczby akcji). Bez kompletu liczb i kursów udziałów nie liczymy, bo byłyby zawyżone."""
+        ceny = {x["t"]: x.get("cena") for x in rows}
+        ma = [t for t, w in sp.items() if w.get("mam") and rynek(t) == r]
+        brak = sorted(t for t in ma if not sp[t].get("szt"))
+        if brak or any(not ceny.get(t) for t in ma):
+            return {}, brak
+        return R.zmniejsz({t: (sp[t]["szt"], ceny[t]) for t in ma}), []
+
+    def stan(self, r="USA"):
+        r = r if r in LISTY else "USA"
+        ls, sp = self._lista(r), self._wpisy()
         rank = R.ranking(ls.get("rows", []))
         wid = rank[:R.TRZYMAJ]
-        ma = {t for t, w in sp.items() if w.get("mam")}
+        ma = {t for t, w in sp.items() if w.get("mam") and rynek(t) == r}
+        m4 = R.zmiana_miejsca(ls.get("rows", []))
+        poz, brak = self._pozycje(r, sp, ls.get("rows", []))
         rows = []
         for w in wid + [x for x in ls.get("rows", []) if x["t"] in ma and x not in wid]:
             s = sp.get(w["t"], {})
             a = s.get("analizy") or []
-            rows.append({**w, **R.miejsce(rank, w, w["t"] in ma), "mam": w["t"] in ma, "ocena": s.get("ocena") or (a[-1]["ocena"] if a else None)})
+            rows.append({**w, **R.miejsce(rank, w, w["t"] in ma), "mam": w["t"] in ma, "m4": m4.get(w["t"]), "poz": poz.get(w["t"]), "maly_obrot": r == "GPW" and (w.get("obrot") or 0) < R.OBROT_MIN, "ocena": s.get("ocena") or (a[-1]["ocena"] if a else None)})
         jest = {r["t"] for r in rows}
         nowe = [{"t": t, "n": sp[t].get("nazwa") or t} for t in sorted(ma - jest)]   # dodane po ostatnim skanie
         with self.lock:
             zad = dict(self.zad)
-        return {"data": ls.get("data"), "tydzien": ls.get("tydzien"), "udzial": ls.get("udzial"), "rynek": ls.get("rynek"), "rows": rows, "nowe": nowe, "zadanie": zad}
+        return {"r": r, "ile": len(ls.get("rows", [])), "brak_szt": brak, "data": ls.get("data"), "tydzien": ls.get("tydzien"), "udzial": ls.get("udzial"), "rynek": ls.get("rynek"), "rows": rows, "nowe": nowe, "zadanie": zad}
 
     def karta(self, t, odswiez=False):
         s = dane.symbol(t)
@@ -68,13 +103,13 @@ class Api:
         p = self.store.dir / "karty" / f"{s}.json"
         z = read(p, None)
         stare = False
-        if odswiez or not z or time.time() - z.get("czas", 0) > (SWIEZE_NIEPELNE if z.get("niepelne") else SWIEZE):
+        if odswiez or "indeksy" not in (z or {}) or time.time() - z.get("czas", 0) > (SWIEZE_NIEPELNE if z.get("niepelne") else SWIEZE):
             try:
-                z = {"czas": time.time(), **self.zrodlo.spolka(s)}
+                z = {"czas": time.time(), **self.zrodlo.spolka(s, self._wig)}
                 p.parent.mkdir(exist_ok=True)
                 write(p.with_name(f"{z['t']}.json"), z)
             except Exception:
-                if not z:
+                if "indeksy" not in (z or {}):   # brak karty albo zapis starszej wersji programu
                     raise
                 stare = True   # brak sieci: pokaż ostatnio zapisane dane
         return self._zloz(z, stare)
@@ -82,15 +117,16 @@ class Api:
     def _zloz(self, z, stare=False):
         ty, i, t = z["tyg"], z["info"], z["t"]
         ln = R.linia(ty["c"])
-        w = dane.wiersz({"t": t, "mc": i.get("mc"), "usa": i.get("gielda") in dane.GIELDY_USA if i.get("gielda") else "." not in t}, ty, z["spy"] or {"d": [], "c": []})
-        ls = self.store.cache("lista")
+        w = dane.wiersz({"t": t, "mc": i.get("mc"), "usa": i.get("gielda") in dane.GIELDY_USA if i.get("gielda") else "." not in t}, ty, z["indeksy"].get("WIG" if rynek(t) == "GPW" else "SPY") or {"d": [], "c": []})
+        ls = self._lista(rynek(t))
         rank = R.ranking(ls.get("rows", []))
         zl = next((x for x in rank if x["t"] == t), None)
         wp = self._wpis(t)
-        k = {"t": t, "info": i, "lata": z["lata"], "kt": w["kt"], "bt": w["bt"], "r6": w["r6"], "z": ln and ln["z"], "cena": i.get("cena") or w["cena"], "stare": stare, "niepelne": bool(z.get("niepelne")),
+        poz, _ = self._pozycje(rynek(t), self._wpisy(), ls.get("rows", []))
+        k = {"t": t, "poz": poz.get(t), "maly_obrot": rynek(t) == "GPW" and (w["obrot"] or 0) < R.OBROT_MIN, "info": i, "lata": z["lata"], "kt": w["kt"], "bt": w["bt"], "r6": w["r6"], "z": ln and ln["z"], "s": ln and ln["s"], "r2": ln and ln["r2"], "cena": i.get("cena") or w["cena"], "stare": stare, "niepelne": bool(z.get("niepelne")),
              "pobrano": dt.datetime.fromtimestamp(z["czas"]).strftime("%Y-%m-%d %H:%M"), "miejsce": R.miejsce(rank, zl or w, wp["mam"]) if rank else None, "wpis": wp,
-             "kurs": {"x": ty["d"], **{q: ty[q] for q in "ohlc" if q in ty}, "spy": R.wyrownaj(ty["d"], z["spy"]), "qqq": R.wyrownaj(ty["d"], z.get("qqq")),
-                      "linia": [None] * (len(ty["c"]) - R.TYG) + ln["v"] if ln else None}, "ichimoku": R.ichimoku(ty)}
+             "kurs": {"x": ty["d"], **{q: ty[q] for q in "ohlc" if q in ty}, "indeksy": {n: R.wyrownaj(ty["d"], v) for n, v in z["indeksy"].items()},
+                      "linia": [None] * (len(ty["c"]) - R.TYG) + ln["v"] if ln else None}}
         k["prompt"] = analiza.prompt(k, dzis())
         return k
 
@@ -108,6 +144,9 @@ class Api:
             if "mam" in b:
                 w["mam"] = bool(b["mam"])
                 w["nazwa"], w["mc"] = b.get("nazwa") or w.get("nazwa"), b.get("mc") or w.get("mc")
+            if "szt" in b:
+                x = b["szt"]
+                w["szt"] = float(x) if isinstance(x, (int, float)) and 0 < x < 1e12 else None
             if "ocena" in b:
                 w["ocena"] = int(b["ocena"]) if b["ocena"] in (1, 2, 3, 4, 5) else None
             if "notatka" in b:
@@ -126,13 +165,14 @@ class Api:
             w["analizy"] = [x for x in w.get("analizy", []) if x["model"] != b.get("model")]
         return self._zmien(b["t"], f)
 
-    def pobierz(self):
+    def pobierz(self, r="USA"):
         """Skan w tle; False, gdy już trwa."""
+        r = r if r in LISTY else "USA"
         with self.lock:
             if self.zad["trwa"]:
                 return False
-            self.zad = {"trwa": True, "postep": 0.0, "log": "Pobieram listę…", "blad": ""}
-        moje = [{"t": t, "n": w.get("nazwa") or t, "s": None, "mc": w.get("mc"), **({"usa": False} if "." in t else {})} for t, w in self._wpisy().items() if w.get("mam")]
+            self.zad = {"trwa": True, "rynek": r, "postep": 0.0, "log": "Pobieram listę…", "blad": ""}
+        moje = [{"t": t, "n": w.get("nazwa") or t, "s": None, "mc": w.get("mc"), **({"usa": False} if "." in t and r == "USA" else {})} for t, w in self._wpisy().items() if w.get("mam") and rynek(t) == r]
 
         def ustaw(**k):
             with self.lock:
@@ -140,7 +180,8 @@ class Api:
 
         def praca():
             try:
-                self.store.save_cache("lista", self.zrodlo.lista(moje, log=lambda m: ustaw(log=m), postep=lambda x: ustaw(postep=x)))
+                wig = self._wig() if r == "GPW" else None
+                self.store.save_cache(LISTY[r], self.zrodlo.lista(moje, log=lambda m: ustaw(log=m), postep=lambda x: ustaw(postep=x), wig=wig))
                 ustaw(trwa=False, postep=1.0, log="Lista gotowa")
             except Exception as e:
                 ustaw(trwa=False, blad=str(e) or type(e).__name__)
@@ -173,8 +214,8 @@ def make_server(api, port=0, token=None, root=None):
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             n = int(self.headers.get("Content-Length") or 0)
             surowe = self.rfile.read(n) if n else b""
-            f = {("GET", "stan"): lambda b: api.stan(), ("GET", "karta"): lambda b: api.karta(q.get("t", ""), q.get("odswiez") == "1"),
-                 ("GET", "szukaj"): lambda b: api.zrodlo.szukaj(q.get("q", "")), ("POST", "pobierz"): lambda b: {"start": api.pobierz()},
+            f = {("GET", "stan"): lambda b: api.stan(q.get("rynek", "USA")), ("GET", "karta"): lambda b: api.karta(q.get("t", ""), q.get("odswiez") == "1"),
+                 ("GET", "szukaj"): lambda b: api.zrodlo.szukaj(q.get("q", "")), ("POST", "pobierz"): lambda b: {"start": api.pobierz(b.get("rynek", "USA"))},
                  ("POST", "zapisz"): api.zapisz, ("POST", "analiza"): api.dodaj_analize, ("POST", "analiza/usun"): api.usun_analize}.get((metoda, u.path[5:]))
             if not f:
                 return self._send(404, {"error": "nie ma takiej akcji"})

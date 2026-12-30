@@ -23,6 +23,9 @@ def seria(n, wzrost=0.01, c=None):
 def test_linia():
     c = [100 * 1.02 ** i for i in range(40)]
     x = R.linia(c)
+    assert x["r2"] == pytest.approx(1) and x["s"] == pytest.approx(0, abs=1e-9)
+    y = R.linia([v * (1.1 if i % 2 else 1 / 1.1) for i, v in enumerate(c)])
+    assert y["s"] == pytest.approx(0.095, abs=0.002) and 0.5 < y["r2"] < 0.9
     assert x["kat"] == pytest.approx(0.02) and x["z"] == pytest.approx(0) and len(x["v"]) == 30
     assert R.linia(c[:-1] + [c[-1] * 1.3])["z"] > 0.1
     assert R.linia(c[:29]) is None
@@ -46,14 +49,51 @@ def test_beta():
     assert R.beta({q: x[-60:] for q, x in s.items()}, spy) is None
 
 
-def test_ichimoku():
-    s = seria(130, c=[100.0 + i for i in range(130)])
-    s["h"], s["l"] = [x + 1 for x in s["c"]], [x - 1 for x in s["c"]]
-    k = R.ichimoku(s)
-    assert all(len(k[q]) == 156 for q in ("x", "kurs", "tenkan", "kijun", "a", "b", "chikou"))
-    assert k["tenkan"][129] == (230 + 220) / 2 and k["kijun"][129] == (230 + 203) / 2 and k["b"][155] == (230 + 177) / 2
-    assert k["chikou"][103] == s["c"][129] and k["odczyt"]["chmura"] == "nad"
-    assert R.ichimoku(seria(77)) is None
+def test_zmniejsz():
+    p = {f"A{i}": (10, 10.0) for i in range(9)}
+    x = R.zmniejsz({**p, "B": (30, 10.0)})                         # 300 z 1200 = 25 %, limit 20 % = 240
+    assert x["B"] == {"u": 0.25, "limit": 0.2, "szt": 6} and x["A0"]["szt"] == 0
+    assert R.zmniejsz({**p, "B": (22.5, 10.0)})["B"]["szt"] == 0    # równo 20 %
+    assert R.zmniejsz({**p, "B": (30.5, 10.0)})["B"]["szt"] == 6.4  # ułamkowe akcje
+    assert R.zmniejsz({"A": (1, 90.0), "B": (1, 10.0)})["A"]["szt"] == 0          # dwie spółki: limitu nie ma
+    assert R.zmniejsz({"A": (10, 9.0), "B": (1, 5.0), "C": (1, 5.0)})["A"]["limit"] == pytest.approx(2 / 3)
+    assert R.zmniejsz({**p, "B": (1, 400.0)})["B"]["szt"] == 0      # jednej drogiej akcji nie da się zmniejszyć
+    assert R.zmniejsz({}) == {}
+
+
+def html_wig(nr, d0=dt.date(2027, 6, 30), sesji=50):
+    d0 -= dt.timedelta(days=(nr - 1) * sesji)
+    w = "".join(f"<tr><td>{(d0 - dt.timedelta(days=i)).strftime('%d.%m.%Y')}</td><td>1 000,50</td><td>1 010,00</td><td>990,00</td><td>{1000 + i % 7},25</td><td>2 107 927 149</td></tr>" for i in range(sesji))
+    return Odp(f"<table><tr><th>Data</th><th>Otwarcie</th><th>Max</th><th>Min</th><th>Zamknięcie</th><th>Obrót</th></tr>{w}</table>")
+
+
+def test_wig():
+    zap = []
+
+    def get(u, **q):
+        zap.append(u)
+        return html_wig(int(u.rsplit(",", 1)[1]))
+    st = dane._start()["dni"]
+    d = dane.wig_dzienny(get=get, pauza=0)                          # pół roku po wydaniu programu: 4 strony
+    assert len(zap) == 4 and d["2027-06-30"] == [1000.5, 1010, 990, 1000.25] and min(d) == min(st) and d["2026-12-01"] == st["2026-12-01"]
+    zap.clear()
+    assert dane.wig_dzienny(d, get=get) == d and len(zap) == 1      # potem tylko nowa strona
+    t = dane.wig_tygodnie(d, dt.date(2027, 6, 30))
+    assert t["d"][-1] == "2027-06-21" and t["c"][-1] == d["2027-06-27"][3] and {len(x) for x in t.values()} == {262}
+    with pytest.raises(ValueError):
+        dane.wig_dzienny(get=lambda u, **q: Odp(html_wig(1).text.replace("1 010,00", "10,00")), pauza=0)
+
+
+def test_sklad_gpw():
+    def get(u, **q):
+        ind = u.rsplit(":", 1)[1]
+        dop = ("", " (FIRMA)")   # „LPP” albo „ALE (ALLEGRO)”
+        s = "".join(f'<td><a href="/notowania/F{i}" title="FIRMA &amp; {i}">{ind[0].upper()}{i:02d}{dop[i % 2]}</a></td>' for i in range(dane.INDEKSY_GPW[ind]))
+        return Odp(f'<a href="/notowania/{ind.upper()}" title="{ind}">{ind.upper()}</a>' + s)
+    k = dane.sklad_gpw(get=get, log=lambda m: None)
+    assert len(k) == 140 and k[1] == {"t": "W01.WA", "n": "FIRMA & 1", "s": None, "mc": None}
+    k = dane.sklad_gpw(get=lambda u, **q: Odp("<html></html>"), log=lambda m: None)   # serwis nie działa: skład dołączony do programu
+    assert 125 <= len(k) <= 140 and "ALE.WA" in {x["t"] for x in k}
 
 
 def w(t, kt, **k):
@@ -66,8 +106,11 @@ def test_ranking_i_miejsce():
     assert [x["t"] for x in r] == [x["t"] for x in rows]
     assert R.miejsce(r, rows[9])["co"] == "kup" and R.miejsce(r, rows[10])["co"] == "nie"
     assert R.miejsce(r, rows[29], True)["co"] == "trzymaj" and R.miejsce(r, rows[30], True)["co"] == "sprzedaj"
+    m4 = R.zmiana_miejsca([w("A", 0.03, kt4=0.01), w("B", 0.02, kt4=0.02), w("C", 0.01), w("D", 0.04, kt4=0.05, bt=2)])
+    assert m4 == {"B": 1, "A": 2}
     assert R.miejsce(r, w("Z", 0.0495))["m"] == 2                      # spółka spoza skanu
     assert "beta" in R.miejsce(r, w("B", 1, bt=2), True)["opis"] and "USA" in R.miejsce(r, w("E", 1, usa=False))["opis"]
+    assert R.warunek(w("X.WA", 1, mc=1e8, usa=False)) == ""            # GPW bez progu wielkości
 
 
 def test_udzial():
@@ -122,6 +165,22 @@ def test_lista():
             dane.lista(**zly)
 
 
+def skan_gpw(n=40):
+    k = [{"t": f"F{i}.WA", "n": f"Firma {i}", "s": None, "mc": None} for i in range(n)]
+    px = {x["t"]: {**seria(200, 0.02 - i / 10000), "obrot": 1e6 if i else 1e4} for i, x in enumerate(k)}
+    px["F1.WA"] = {q: v[:-3] if isinstance(v, list) else v for q, v in px["F1.WA"].items()}   # zawieszona: brak notowań w ostatnich tygodniach
+    return dict(kand=lambda **q: k, tyg=lambda t, **q: {x: px[x] for x in t}, wig=seria(200, c=[100 + i % 13 for i in range(200)]))
+
+
+def test_lista_gpw():
+    q = skan_gpw()
+    d = dane.lista(log=lambda m: None, **q)
+    assert [x["t"] for x in R.ranking(d["rows"])[:2]] == ["F0.WA", "F2.WA"] and d["rynek"] is not None
+    q["wig"] = {a: b[:-1] for a, b in q["wig"].items()}
+    with pytest.raises(ValueError, match="WIG"):
+        dane.lista(log=lambda m: None, **q)
+
+
 ODP = {"ticker": "T0", "model": "Test", "ocena_wzrostu": 4, "pewnosc": "srednia", "podsumowanie": "OK", "dlaczego_rosnie": [{"tekst": "Popyt", "zrodlo": "[x](https://a.pl/b)"}], "ryzyka": ["Drogo"], "daty": [{"data": "2027-02-01", "tekst": "Raport"}]}
 
 
@@ -138,14 +197,18 @@ class Zrodlo:
     siec = True
 
     @staticmethod
-    def lista(moje, log, postep):
-        d = dane.lista(moje, **skan())
-        return d
+    def lista(moje, log, postep, wig=None):
+        return dane.lista(moje, log=log, **(skan_gpw() if wig else {x: v for x, v in skan().items() if x != "log"}))
 
-    def spolka(self, t):
+    def wig_dzienny(self, stare):
         if not self.siec:
             raise OSError("brak sieci")
-        return {"t": t, "info": {**dict.fromkeys(dane.INFO), "nazwa": "Firma", "mc": 2e10, "gielda": "NMS"}, "lata": [["2025-12", 5e9, -1e8]], "tyg": seria(200, 0.02), "spy": seria(200, c=[100 + i % 13 for i in range(200)]), "qqq": seria(150)}
+        return dane.wig_dzienny(stare, get=lambda u, **q: html_wig(int(u.rsplit(",", 1)[1])), pauza=0)
+
+    def spolka(self, t, wig):
+        if not self.siec:
+            raise OSError("brak sieci")
+        return {"t": t, "info": {**dict.fromkeys(dane.INFO), "nazwa": "Firma", "mc": 2e10, "gielda": "NMS"}, "lata": [["2025-12", 5e9, -1e8]], "tyg": seria(200, 0.02), "indeksy": {"WIG": wig()} if t.endswith(".WA") else {"SPY": seria(200, c=[100 + i % 13 for i in range(200)]), "QQQ": seria(150)}}
 
     def szukaj(self, q):
         return [{"t": q.upper(), "n": "x", "g": "y"}]
@@ -154,20 +217,25 @@ class Zrodlo:
 @pytest.fixture
 def api(tmp_path):
     a = app.Api(Store(tmp_path), Zrodlo())
-    assert a.pobierz()
-    for _ in range(100):
+    pobierz(a, "USA")
+    return a
+
+
+def pobierz(a, r):
+    assert a.pobierz(r)
+    for _ in range(200):
         if not a.stan()["zadanie"]["trwa"]:
             break
         time.sleep(0.02)
-    return a
 
 
 def test_api(api):
     s = api.stan()
     assert not s["zadanie"]["blad"] and [x["m"] for x in s["rows"]] == list(range(1, 31))
     k = api.karta("t0")
-    assert k["miejsce"]["m"] == 1 and {len(v) for v in k["kurs"].values()} == {200} and len(k["ichimoku"]["x"]) == 226
-    assert k["kurs"]["qqq"][0] == 100 and k["kurs"]["qqq"][-1] is None and k["kurs"]["spy"][-1] == 100 + 199 % 13
+    assert k["miejsce"]["m"] == 1 and {len(v) for q, v in k["kurs"].items() if q != "indeksy"} == {200}
+    ind = k["kurs"]["indeksy"]
+    assert ind["QQQ"][0] == 100 and ind["QQQ"][-1] is None and ind["SPY"][-1] == 100 + 199 % 13
     assert "ocena_wzrostu" in k["prompt"] and "Firma" in k["prompt"] and "None" not in k["prompt"]
     api.zapisz({"t": "T0", "mam": True, "nazwa": "Firma"})
     api.zapisz({"t": "T45", "mam": True})
@@ -184,6 +252,33 @@ def test_api(api):
         api.karta("NOWA")
     with pytest.raises(ValueError):
         api.karta("../../etc")
+
+
+def test_api_gpw(api):
+    pobierz(api, "GPW")
+    s = api.stan("GPW")
+    assert not s["zadanie"]["blad"] and s["rows"][0]["t"] == "F0.WA" and s["rows"][0]["maly_obrot"] and not s["rows"][1]["maly_obrot"]
+    assert api.stan()["rows"][0]["t"] == "T0"                       # listy są osobne
+    k = api.karta("F2.WA")
+    assert list(k["kurs"]["indeksy"]) == ["WIG"] and k["miejsce"]["m"] == 2 and "do WIG" in k["prompt"]
+    api.zapisz({"t": "T0", "mam": True})
+    for i in range(2, 12):
+        api.zapisz({"t": f"F{i}.WA", "mam": True})
+    assert len(api.stan("GPW")["brak_szt"]) == 10 and api.stan("GPW")["rows"][1]["poz"] is None
+    for i in range(2, 12):
+        api.zapisz({"t": f"F{i}.WA", "szt": 100 if i == 2 else 10})
+    s = api.stan("GPW")
+    r = {x["t"]: x for x in s["rows"]}
+    assert s["brak_szt"] == [] and r["F2.WA"]["poz"]["szt"] > 50 and r["F3.WA"]["poz"]["szt"] == 0
+    assert api.karta("F2.WA")["poz"] == r["F2.WA"]["poz"] and api.stan()["brak_szt"] == ["T0"]
+    assert api.zapisz({"t": "F2.WA", "szt": None})["szt"] is None
+
+
+def test_karta_ze_starej_wersji(api):
+    p = api.store.dir / "karty"
+    p.mkdir(exist_ok=True)
+    (p / "T0.json").write_text(json.dumps({"czas": time.time(), "t": "T0", "spy": None}))
+    assert api.karta("T0")["kurs"]["indeksy"]["SPY"]
 
 
 def test_serwer(api):

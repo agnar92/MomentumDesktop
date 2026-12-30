@@ -1,4 +1,4 @@
-"""Momentum — lista 10 spółek z USA o najbardziej stromej linii z 30 tygodni, karta spółki i analiza AI.
+"""Momentum — listy 10 spółek z USA i GPW o najbardziej stromej linii z 30 tygodni, karta spółki i analiza AI.
 Uruchomienie: python momentum_main.py  (--browser: w przeglądarce, --selftest: sprawdza paczkę). Dane: folder data/ obok programu."""
 import sys
 
@@ -16,6 +16,7 @@ if __name__ == "__main__":
 
         from desktop import app
         assert all((app.static_dir() / f).is_file() for f in ("index.html", "app.js", "wykres.js", "style.css")), "brak strony w paczce"
+        assert app.dane._start()["dni"], "brak danych WIG w paczce"
         if sys.platform == "win32":
             import webview  # noqa: F401
         print("selftest ok")

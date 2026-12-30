@@ -1,23 +1,26 @@
 # Momentum
 
-Prosty program na Windows: 10 spółek z USA o najbardziej stromej linii regresji z 30 tygodni, karta każdej spółki i miejsce na analizę AI.
+Prosty program na Windows: 10 spółek z USA i 10 z GPW (WIG20 + mWIG40 + sWIG80) o najbardziej stromej linii regresji z 30 tygodni, karta każdej spółki i miejsce na analizę AI.
 
 ## Jak używać
 
-1. **Pobierz listę** (prawy górny róg). Program bierze 120 najmocniejszych spółek z Finviz (od 10 mld USD, beta poniżej 2), pobiera kursy z Yahoo Finance i sam liczy linię oraz betę.
-2. **Kliknij spółkę** albo wpisz ticker lub nazwę w polu u góry (np. `PANW`, `ALE.WA`). Karta otwiera się w nowej zakładce: słupki tygodniowe z linią i Ichimoku na tle QQQ i SPY (zmiana w procentach, 1 rok / 2 lata / 5 lat), dane o spółce i wyniki roczne.
+1. Wybierz rynek (**USA** albo **GPW**) i kliknij **Pobierz listę**. USA: program bierze 120 najmocniejszych spółek z Finviz (od 10 mld USD, beta poniżej 2), pobiera kursy z Yahoo Finance i sam liczy linię oraz betę do S&P 500. GPW: spółki z WIG20, mWIG40 i sWIG80, a rynkiem do porównania jest cały WIG, tak jak SPY dla USA (składy i notowania WIG z BiznesRadar, kursy spółek z Yahoo), bez progu wielkości, beta do WIG; spółki z małym obrotem (poniżej 0,5 mln zł tygodniowo) są oznaczone.
+2. **Kliknij spółkę** albo wpisz ticker lub nazwę w polu u góry (np. `PANW`, `ALE.WA`). Karta otwiera się w nowej zakładce: kurs z linią i kanałem (± 2 odchylenia, ok. 95 % tygodni) na tle QQQ i SPY, a dla GPW na tle WIG, siła wobec rynku (kurs ÷ SPY albo WIG), równość wzrostu (zmiana w procentach, 30 tygodni / 1 rok / 2 lata / 5 lat), dane o spółce i wyniki roczne.
 3. **Analiza AI**: skopiuj prompt, wklej go do dowolnego modelu, a odpowiedź wklej z powrotem. Ocena dalszego wzrostu (1–5) pojawi się na karcie i na liście; możesz też ustawić własną.
-4. **Mam tę spółkę**: zaznacz na karcie, a lista powie, czy trzymać, czy sprzedać.
+4. **Mam tę spółkę**: zaznacz na karcie, a lista powie, czy trzymać, czy sprzedać. Gdy wpiszesz też liczbę akcji wszystkich swoich spółek z danego rynku, program powie, która pozycja za bardzo urosła i ile akcji sprzedać.
 
 ## Zasady
 
-Przegląd raz w miesiącu. Kup 10 pierwszych, trzymaj do wypadnięcia z pierwszej 30, sprzedaj też przy becie od 2 albo kapitalizacji poniżej 10 mld USD. Ichimoku i oceny AI nie zmieniają kolejności.
-Miejsca liczymy wśród pobranych 120 spółek, dlatego poza pierwszą 30 program nie podaje dokładnego miejsca. To wynik reguł z testu historycznego, nie porada inwestycyjna.
+Przegląd raz w miesiącu. Kup 10 pierwszych, trzymaj do wypadnięcia z pierwszej 30, sprzedaj też przy becie od 2 albo (USA) kapitalizacji poniżej 10 mld USD. Oceny AI nie zmieniają kolejności.
+
+**Zmniejsz pozycję**, gdy jedna spółka jest warta ponad 20 % wszystkich: sprzedaj tylko nadwyżkę. Przy mniej niż 10 spółkach limit to dwa razy tyle, ile wypada po równo (np. 40 % przy 5). W teście zasada nie zmieniała wyraźnie zysku ani spadku, ale zmniejszyła największy udział jednej spółki z 39 do 20 %.
+
+W USA miejsca liczymy wśród pobranych 120 spółek, dlatego poza pierwszą 30 program nie podaje dokładnego miejsca. To wynik reguł z testu historycznego, nie porada inwestycyjna.
 
 Linia: metoda najmniejszych kwadratów na logarytmie 30 ostatnich zamkniętych tygodni, pokazana jako wzrost na tydzień. Te same wzory co strona Fundamenta (`agnar92/Momentum`).
 
 ## Pliki i uruchomienie
 
-Dane zapisują się w folderze `data/` obok programu (`lista.json`, `spolki.json` z Twoimi ocenami i analizami, `karty/`). Pliki dawnego CEM10 w tym folderze zostają nietknięte.
+Dane zapisują się w folderze `data/` obok programu (`lista.json`, `lista_gpw.json`, `wig.json`, `spolki.json` z Twoimi ocenami i analizami, `karty/`). Pliki dawnego CEM10 w tym folderze zostają nietknięte.
 
 Ze źródeł: `pip install -r requirements.txt` i `python momentum_main.py` (`--browser` = w przeglądarce). Testy: `python -m pytest -q && ruff check .`.

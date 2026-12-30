@@ -1,4 +1,4 @@
-"""Rachunki listy: linia regresji z 30 tygodni, beta, Ichimoku, część w akcjach. Bez sieci. Te same wzory co strona Fundamenta (momentum/metoda.py, docs/js/kat.js)."""
+"""Rachunki listy: linia regresji z 30 tygodni, beta, część w akcjach, zbyt duże pozycje. Bez sieci. Te same wzory co strona Fundamenta (momentum/metoda.py, docs/js/kat.js)."""
 import datetime as dt
 import math
 
@@ -7,6 +7,8 @@ KUP, TRZYMAJ = 10, 30
 BETA_MAX, MC_MIN = 2.0, 1e10
 BETA_MIN_MIES = 24    # krócej notowana spółka nie ma bety i odpada
 ZMIENNOSC = 0.25
+NADMIAR = 2           # pozycja za duża, gdy jest warta ponad 2 × tyle, ile wypada po równo (przy 10 spółkach 20 %)
+OBROT_MIN = 5e5       # GPW: mniejszy obrót tygodniowy (mediana z pół roku, zł) = ostrzeżenie
 
 
 def zamkniete(d, today=None):
@@ -16,7 +18,8 @@ def zamkniete(d, today=None):
 
 
 def linia(c):
-    """Linia najmniejszych kwadratów na logarytmie kursu z 30 tygodni: {v: wartości, kat: wzrost na tydzień, z: kurs względem końca linii} albo None."""
+    """Linia najmniejszych kwadratów na logarytmie kursu z 30 tygodni: {v: wartości, kat: wzrost na tydzień, z: kurs względem końca linii,
+    s: typowe odchylenie kursu od linii (logarytm; kanał = ± 2 × s), r2: jak równo rośnie, 0–1} albo None."""
     c = c[-TYG:]
     if len(c) < TYG or any(not x or x <= 0 for x in c):
         return None
@@ -24,7 +27,8 @@ def linia(c):
     sx, sy = (TYG - 1) / 2, sum(y) / TYG
     b = sum((i - sx) * (v - sy) for i, v in enumerate(y)) / sum((i - sx) ** 2 for i in range(TYG))
     v = [math.exp(sy + b * (i - sx)) for i in range(TYG)]
-    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1}
+    reszta, calosc = sum((q - math.log(x)) ** 2 for q, x in zip(y, v)), sum((q - sy) ** 2 for q in y)
+    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(reszta / TYG), "r2": 1 - reszta / calosc if calosc else 0.0}
 
 
 def miesiace(d, c):
@@ -32,9 +36,9 @@ def miesiace(d, c):
     return {(dt.date.fromisoformat(x) + dt.timedelta(days=4)).isoformat()[:7]: v for x, v in zip(d, c) if v and v > 0}
 
 
-def beta(s, spy, mies=60):
-    """Beta z miesięcznych zmian do SPY z ostatnich 5 lat."""
-    a, b = miesiace(s["d"], s["c"]), miesiace(spy["d"], spy["c"])
+def beta(s, indeks, mies=60):
+    """Beta z miesięcznych zmian do indeksu (SPY albo WIG) z ostatnich 5 lat."""
+    a, b = miesiace(s["d"], s["c"]), miesiace(indeks["d"], indeks["c"])
     k = sorted(set(a) & set(b))[-(mies + 1):]
     x = [b[q] / b[p] - 1 for p, q in zip(k, k[1:])]
     y = [a[q] / a[p] - 1 for p, q in zip(k, k[1:])]
@@ -45,31 +49,8 @@ def beta(s, spy, mies=60):
     return sum((u - mx) * (w - my) for u, w in zip(x, y)) / var if var else None
 
 
-def ichimoku(s):
-    """Tenkan 9, Kijun 26, chmura (Senkou A / B 52) przesunięta o 26 tygodni w przód, Chikou 26 wstecz; tablice mają długość n + 26."""
-    d, h, lo, c = s["d"], s["h"], s["l"], s["c"]
-    n = len(c)
-    if n < 78:
-        return None
-
-    def srodek(i, k):
-        return None if i < k - 1 else (max(h[i - k + 1:i + 1]) + min(lo[i - k + 1:i + 1])) / 2
-    pusto = [None] * 26
-    t = [srodek(i, 9) for i in range(n)]
-    k = [srodek(i, 26) for i in range(n)]
-    a = pusto + [(x + y) / 2 if x is not None and y is not None else None for x, y in zip(t, k)]
-    b = pusto + [srodek(i, 52) for i in range(n)]
-    x = d + [(dt.date.fromisoformat(d[-1]) + dt.timedelta(days=7 * (i + 1))).isoformat() for i in range(26)]
-    e = n - 1
-    chm = None
-    if a[e] is not None and b[e] is not None:
-        chm = "nad" if c[e] > max(a[e], b[e]) else "pod" if c[e] < min(a[e], b[e]) else "w"
-    return {"n": n, "x": x, "kurs": c + pusto, "tenkan": t + pusto, "kijun": k + pusto, "a": a, "b": b, "chikou": c[26:] + pusto + pusto,
-            "odczyt": {"chmura": chm, "tenkan_nad": t[e] >= k[e], "kijun": c[e] / k[e] - 1}}
-
-
 def wyrownaj(d, s):
-    """Zamknięcia serii `s` na daty `d` (brak notowania = None) — QQQ i SPY na wykresie spółki."""
+    """Zamknięcia serii `s` na daty `d` (brak notowania = None) — indeksy na wykresie spółki."""
     m = dict(zip(s["d"], s["c"])) if s else {}
     return [m.get(x) for x in d]
 
@@ -90,18 +71,19 @@ def udzial(serie):
     return {"zm": zm, "u": min(1.0, ZMIENNOSC / zm) if zm else 1.0}
 
 
-def rynek(spy):
-    """S&P 500 (SPY) wobec średniej z 10 miesięcy — tylko ostrzeżenie."""
-    m = miesiace(spy["d"], spy["c"])
+def rynek(indeks):
+    """Indeks (SPY albo WIG) wobec średniej z 10 miesięcy — tylko ostrzeżenie."""
+    m = miesiace(indeks["d"], indeks["c"])
     v = [m[k] for k in sorted(m)[-10:]]
     return v[-1] / (sum(v) / 10) - 1 if len(v) == 10 else None
 
 
 def warunek(w):
     """Dlaczego spółka nie może być na liście ("" = spełnia warunki)."""
-    if w.get("usa") is False:
-        return "lista obejmuje tylko giełdy USA"
-    if w.get("mc") is not None and w["mc"] < MC_MIN:
+    gpw = w["t"].endswith(".WA")   # GPW: WIG20 + mWIG40 + sWIG80, bez progu wielkości
+    if w.get("usa") is False and not gpw:
+        return "listy obejmują tylko giełdy USA i GPW"
+    if not gpw and w.get("mc") is not None and w["mc"] < MC_MIN:
         return "kapitalizacja poniżej 10 mld USD"
     if w.get("kt") is None or w.get("bt") is None:
         return "za krótko na giełdzie (brak bety albo linii z 30 tygodni)"
@@ -112,6 +94,12 @@ def ranking(wiersze):
     return sorted((w for w in wiersze if not warunek(w)), key=lambda w: -w["kt"])
 
 
+def zmiana_miejsca(wiersze):
+    """{ticker: miejsce sprzed 4 tygodni} wśród dziś pobranych spółek, które dziś spełniają warunki."""
+    r = sorted((w for w in wiersze if not warunek(w) and w.get("kt4") is not None), key=lambda w: -w["kt4"])
+    return {w["t"]: i + 1 for i, w in enumerate(r)}
+
+
 def miejsce(rank, w, mam=False):
     """{m: miejsce albo None, co: kup / trzymaj / sprzedaj / nie, opis}. Miejsca powyżej 30 nie podajemy: skan obejmuje tylko najmocniejsze spółki."""
     zle = warunek(w)
@@ -119,3 +107,18 @@ def miejsce(rank, w, mam=False):
     if m and m <= TRZYMAJ:
         return {"m": m, "co": "trzymaj" if mam else "kup" if m <= KUP else "nie", "opis": f"miejsce {m}"}
     return {"m": None, "co": "sprzedaj" if mam else "nie", "opis": zle or "poza pierwszą 30"}
+
+
+def zmniejsz(poz):
+    """Które pozycje za bardzo urosły. `poz` = {ticker: (liczba akcji, kurs)} jednego rynku -> {ticker: {u: udział, limit, szt: ile sprzedać (0 = nic)}}.
+    Limit = 2 × równa część: przy 10 spółkach 20 %, przy 5 spółkach 40 %. Sprzedajemy tylko nadwyżkę ponad limit (pełne akcje w dół), reszta rośnie dalej."""
+    razem = sum(n * c for n, c in poz.values())
+    if not razem:
+        return {}
+    limit = min(1.0, NADMIAR / min(len(poz), KUP))
+    out = {}
+    for t, (n, c) in poz.items():
+        u = n * c / razem
+        ile = (u - limit) * razem / c if u > limit + 1e-9 else 0
+        out[t] = {"u": u, "limit": limit, "szt": math.floor(ile + 1e-9) if float(n).is_integer() else round(ile, 2)}
+    return out

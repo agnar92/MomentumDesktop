@@ -26,7 +26,6 @@ def prompt(k, dzis):
     """`k` = karta z Api.karta."""
     i, w = k["info"], k["info"].get("waluta") or ""
     lata = "; ".join(f"{r[0]}: przychody {_kw(r[1], w)}, zysk netto {_kw(r[2], w)}" for r in k["lata"]) or "brak"
-    ich = ((k.get("ichimoku") or {}).get("odczyt") or {}).get("chmura")
     return f"""Jesteś doświadczonym analitykiem giełdowym. Dziś jest {dzis}. Przeszukaj internet i oceń, czy wzrost kursu tej spółki ma szansę trwać przez najbliższe 3–12 miesięcy.
 
 Spółka: {i['nazwa']} ({k['t']}), {i.get('sektor') or '?'} / {i.get('branza') or '?'}
@@ -34,7 +33,7 @@ Kapitalizacja: {_kw(i.get('mc'), w)}
 
 Moje dane (nie powtarzaj ich, użyj w ocenie):
 - linia regresji z 30 tygodni rośnie o {_p(k.get('kt'))} na tydzień; kurs jest {_p(k.get('z'), 0)} względem linii
-- zmiana kursu z 6 miesięcy: {_p(k.get('r6'), 0)}; beta: {_l(k.get('bt'))}; Ichimoku tygodniowe: kurs {dict(nad='nad chmurą', pod='pod chmurą', w='w chmurze').get(ich, 'brak danych')}
+- zmiana kursu z 6 miesięcy: {_p(k.get('r6'), 0)}; beta do {'WIG' if k['t'].endswith('.WA') else 'S&P 500'}: {_l(k.get('bt'))}
 - C/Z {_l(i.get('pe'))}, prognozowane C/Z {_l(i.get('fpe'))}, cena/przychody {_l(i.get('ps'))}
 - przychody r/r {_p(i.get('wzrost_przych'), 0)}, zysk r/r {_p(i.get('wzrost_zysku'), 0)}, marża operacyjna {_p(i.get('marza_op'), 0)}
 - wyniki roczne: {lata}

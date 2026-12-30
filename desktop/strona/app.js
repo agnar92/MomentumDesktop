@@ -40,7 +40,7 @@
             ${stan.nowe.length ? `<p class="male">Zaznaczone po ostatnim pobraniu listy: ${stan.nowe.map((x) => esc(x.t)).join(", ")}. Pobierz listę, żeby zobaczyć, co z nimi zrobić.</p>` : ""}</section>
             <section><h2>Zasady (sprawdzaj raz w miesiącu)</h2><ol><li><b>Kup</b> 10 pierwszych, każdą za tyle samo.</li><li><b>Trzymaj</b>, dopóki spółka jest w pierwszej 30.</li>
             <li><b>Sprzedaj</b>, gdy wypadnie poza 30, beta dojdzie do 2 albo kapitalizacja spadnie poniżej 10 mld USD.</li><li><b>Zamień na lepszą</b> dopiero, gdy zwolni się miejsce: kup najwyżej stojącą spółkę z dziesiątki, której nie masz.</li></ol>
-            <p class="mut male">W teście 2012–2026 lista dała ok. 30 % rocznie, ale ustawienia dobrano na tej samej historii; realniej 22–23 %. W latach 2008–2011 spadek wyniósł ok. 47 %. Informacja, nie porada inwestycyjna.</p></section>`;
+            <p class="mut male">W teście 2012–2026 lista dała ok. 26 % rocznie przy spadku ok. 26 %, ale zasady dobrano na tej samej historii, a bez 10 najlepszych spółek było 12 %. W latach 2008–2011 spadek wyniósł ok. 45 %. Informacja, nie porada inwestycyjna.</p></section>`;
     }
 
     // ---------- karta ----------

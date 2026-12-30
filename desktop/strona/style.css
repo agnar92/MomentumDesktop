@@ -37,3 +37,4 @@ svg.wyk .sl-g, svg.wyk .sl-d { fill: none; stroke: var(--tekst); stroke-width: 1
 .legenda { display: flex; gap: 4px 16px; flex-wrap: wrap; font-size: 13px; color: var(--tekst2); } .legenda span::before { content: ""; display: inline-block; width: 14px; height: 3px; background: var(--k); margin-right: 6px; vertical-align: middle; }
 svg.wyk .pasmo { fill: var(--s2); opacity: .13; } svg.wyk .pasmo-kr { fill: none; stroke: var(--s2); stroke-width: 1; stroke-dasharray: 3 4; opacity: .7; }
 svg.mini { display: block; } .ruch { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.nerw { color: var(--akcent); font-weight: 600; } .przedzial td { background: var(--karta2); color: var(--tekst2); font-size: 13px; }

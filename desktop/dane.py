@@ -150,7 +150,7 @@ def wiersz(b, s, indeks):
     ln = R.linia(s["c"]) if s else None
     bt = R.beta(s, indeks) if s else None
     ln4 = R.linia(s["c"][:-4]) if s else None
-    return {**b, "kt": ln and ln["kat"], "kt4": ln4 and ln4["kat"], "mini": {"c": s["c"][-R.TYG:], "l": [ln["v"][0], ln["v"][-1]]} if ln else None, "bt": bt, "cena": s["c"][-1] if s else None, "obrot": s.get("obrot") if s else None, "r6": s["c"][-1] / s["c"][-27] - 1 if s and len(s["c"]) > 26 else None}
+    return {**b, "kt": ln and ln["kat"], "kt4": ln4 and ln4["kat"], "mini": {"c": s["c"][-R.TYG:], "l": [ln["v"][0], ln["v"][-1]]} if ln else None, "nerw": R.nerwowosc(s["c"], b["t"].endswith(".WA")) if s else None, "bt": bt, "cena": s["c"][-1] if s else None, "obrot": s.get("obrot") if s else None, "r6": s["c"][-1] / s["c"][-27] - 1 if s and len(s["c"]) > 26 else None}
 
 
 def lista(moje=(), log=print, postep=None, kand=None, tyg=None, today=None, wig=None):

@@ -23,12 +23,23 @@ def seria(n, wzrost=0.01, c=None):
 def test_linia():
     c = [100 * 1.02 ** i for i in range(40)]
     x = R.linia(c)
-    assert x["r2"] == pytest.approx(1) and x["s"] == pytest.approx(0, abs=1e-9)
+    assert x["s"] == pytest.approx(0, abs=1e-9)
     y = R.linia([v * (1.1 if i % 2 else 1 / 1.1) for i, v in enumerate(c)])
-    assert y["s"] == pytest.approx(0.095, abs=0.002) and 0.5 < y["r2"] < 0.9
+    assert y["s"] == pytest.approx(0.095, abs=0.002)
     assert x["kat"] == pytest.approx(0.02) and x["z"] == pytest.approx(0) and len(x["v"]) == 30
     assert R.linia(c[:-1] + [c[-1] * 1.3])["z"] > 0.1
     assert R.linia(c[:29]) is None
+
+
+def test_nerwowosc():
+    def c(przed, okno):   # tygodniowe ruchy ± przed oknem i odchylenia ± w oknie 30 tygodni
+        a = [100 * (1 + przed * (i % 2)) for i in range(80)]
+        return a + [100 * 1.02 ** i * (1 + okno * (i % 2)) for i in range(30)]
+    assert R.nerwowosc(c(0.05, 0.05))["co"] == "spokojna" and R.nerwowosc(c(0.05, 0.4))["co"] == "nerwowa"
+    assert R.nerwowosc(c(0.3, 0.4))["co"] == "spokojna"             # te same wahania, ale spółka zwykle rusza się mocno
+    x = c(0.05, 0.15)
+    assert R.nerwowosc(x)["co"] == "zwykła" and R.nerwowosc(x, gpw=True)["x"] == R.nerwowosc(x)["x"]
+    assert R.nerwowosc(x[-60:]) is None
 
 
 def test_zamkniete_tygodnie():

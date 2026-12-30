@@ -8,6 +8,7 @@ BETA_MAX, MC_MIN = 2.0, 1e10
 BETA_MIN_MIES = 24    # krócej notowana spółka nie ma bety i odpada
 ZMIENNOSC = 0.25
 NADMIAR = 2           # pozycja za duża, gdy jest warta ponad 2 × tyle, ile wypada po równo (przy 10 spółkach 20 %)
+NERWY = {"USA": (1.08, 1.62), "GPW": (1.0, 1.44)}   # granice spokojna / zwykła / nerwowa: trzecie części wszystkich spółek w teście 2010–2026
 OBROT_MIN = 5e5       # GPW: mniejszy obrót tygodniowy (mediana z pół roku, zł) = ostrzeżenie
 
 
@@ -19,7 +20,7 @@ def zamkniete(d, today=None):
 
 def linia(c):
     """Linia najmniejszych kwadratów na logarytmie kursu z 30 tygodni: {v: wartości, kat: wzrost na tydzień, z: kurs względem końca linii,
-    s: typowe odchylenie kursu od linii (logarytm; kanał = ± 2 × s), r2: jak równo rośnie, 0–1} albo None."""
+    s: typowe odchylenie kursu od linii (logarytm; kanał = ± 2 × s)} albo None."""
     c = c[-TYG:]
     if len(c) < TYG or any(not x or x <= 0 for x in c):
         return None
@@ -27,8 +28,21 @@ def linia(c):
     sx, sy = (TYG - 1) / 2, sum(y) / TYG
     b = sum((i - sx) * (v - sy) for i, v in enumerate(y)) / sum((i - sx) ** 2 for i in range(TYG))
     v = [math.exp(sy + b * (i - sx)) for i in range(TYG)]
-    reszta, calosc = sum((q - math.log(x)) ** 2 for q, x in zip(y, v)), sum((q - sy) ** 2 for q in y)
-    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(reszta / TYG), "r2": 1 - reszta / calosc if calosc else 0.0}
+    reszta = sum((q - math.log(x)) ** 2 for q, x in zip(y, v))
+    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(reszta / TYG)}
+
+
+def nerwowosc(c, gpw=False):
+    """Odchylenie od linii z 30 tygodni wobec zwykłych tygodniowych ruchów tej samej spółki (74 tygodnie przed tym oknem): {x, co: spokojna / zwykła / nerwowa} albo None (za krótka historia). Tylko informacja."""
+    ln = linia(c)
+    p = c[-(TYG + 74):-TYG + 1]
+    if not ln or len(p) < 41 or any(not x or x <= 0 for x in p):
+        return None
+    r = [math.log(b / a) for a, b in zip(p, p[1:])]
+    sr = sum(r) / len(r)
+    x = ln["s"] / max(math.sqrt(sum((v - sr) ** 2 for v in r) / len(r)), 0.004)
+    a, b = NERWY["GPW" if gpw else "USA"]
+    return {"x": x, "co": "spokojna" if x <= a else "zwykła" if x <= b else "nerwowa"}
 
 
 def miesiace(d, c):

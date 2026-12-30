@@ -6,6 +6,7 @@ import json
 import re
 import statistics
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import regresja as R
@@ -203,6 +204,113 @@ def _z_finviz(s):
         return {}
 
 
+def _wskazniki(y, peg=None):
+    """Wskaźniki na kafelki ze sprawozdań Yahoo (spółki spoza Finviz): {nazwa: [wartość, lat albo okres]}; przychody z tylu lat, ile jest (zwykle 4)."""
+    def ramka(n):
+        try:
+            f = getattr(y, n)
+            return f if f is not None and len(f.columns) else None
+        except Exception:
+            return None
+
+    def wz(f, *nazwy):   # wartości od najnowszej
+        for n in nazwy:
+            if f is not None and n in f.index:
+                v = [float(x) for x in f.loc[n] if x == x]
+                if v:
+                    return v
+        return []
+    rok, bil = ramka("income_stmt"), ramka("balance_sheet")
+    ttm, cf = ramka("ttm_income_stmt"), ramka("ttm_cashflow")
+    if cf is None:
+        cf = ramka("cashflow")
+    p, z = wz(rok, "Total Revenue"), wz(rok, "Net Income")
+    zt, eb, st = (wz(ttm, n) or wz(rok, n) for n in ("Net Income", "EBIT", "Tax Rate For Calcs"))
+    kw, dl, ik, fc = wz(bil, "Stockholders Equity"), wz(bil, "Total Debt"), wz(bil, "Invested Capital"), wz(cf, "Free Cash Flow")
+    o = {}
+    if len(p) > 1 and p[-1] > 0:
+        o["przych5"], o["przych1"] = [p[0] / p[-1] - 1, len(p) - 1], [p[0] / p[1] - 1, "rok"]
+    if len(z) > 1 and z[1] > 0:
+        o["zysk1"] = [z[0] / z[1] - 1, "rok"]
+    if kw and kw[0] > 0:
+        if zt:
+            o["roe"] = [zt[0] / kw[0]]
+        if dl:
+            o["de"] = [dl[0] / kw[0]]
+    if eb and ik and ik[0] > 0:
+        o["roic"] = [eb[0] * (1 - (st[0] if st else 0.19)) / ik[0]]
+    if fc:
+        o["fcf"] = [fc[0]]
+    if peg:
+        o["peg"] = [float(peg)]
+    return o or None
+
+
+def _prognozy(y, s, fv=None):
+    """Prognozy analityków: wzrost przychodów i zysku na akcję w tym (0) i następnym (1) roku, zmiana prognozy zysku z 90 dni -> dict albo None. Bez cen docelowych."""
+    o = {}
+
+    def liczba(ramka, wiersz, kol):
+        try:
+            v = float(getattr(y, ramka).at[wiersz, kol])
+            return v if v == v else None
+        except Exception:
+            return None
+    for i, w in ((0, "0y"), (1, "+1y")):
+        o[f"przych{i}"], o[f"zysk{i}"] = liczba("revenue_estimate", w, "growth"), liczba("earnings_estimate", w, "growth")
+    a, b, n = liczba("eps_trend", "+1y", "current"), liczba("eps_trend", "+1y", "90daysAgo"), liczba("earnings_estimate", "+1y", "numberOfAnalysts")
+    o["rew"] = a / b - 1 if a is not None and b and b > 0 else None
+    o["n"] = int(n) if n else None
+    o = {k: v for k, v in o.items() if v is not None}
+    f = ((_z_finviz(s) if fv is None else fv).get("prognozy") if "." not in s else None) or {}
+    return {**f, **o, "zrodlo": "Yahoo" if o else "Finviz"} if o or f else None
+
+
+def _notowanie(s):
+    """Jedno zapytanie: tygodnie, ostatni kurs, waluta, rodzaj (EQUITY / ETF) i nazwa; None, gdy Yahoo nie zna tickera."""
+    y = _yf().Ticker(s)
+    h = y.history(period="5y", interval="1wk", auto_adjust=True)
+    m = y.history_metadata or {}
+    if not len(h) or not m.get("currency"):
+        return None
+    t = _seria(h)
+    cena = m.get("regularMarketPrice") or (t["c"] or [None])[-1]
+    return {"tyg": t, "cena": cena, "waluta": m["currency"], "typ": m.get("instrumentType") or "EQUITY", "nazwa": m.get("longName") or m.get("shortName") or s} if cena else None
+
+
+def znajdz(t):
+    """Ticker wpisany do portfela -> (symbol Yahoo, notowanie); sam ticker: najpierw USA, potem GPW."""
+    s = symbol(t)
+    for q in [s] + ([s + ".WA"] if "." not in s and "-" not in s else []):
+        x = _notowanie(q)
+        if x:
+            return q, x
+    raise ValueError(f"Yahoo nie zna „{s}”. Wpisz nazwę i wybierz z podpowiedzi (np. ETF: VWCE.DE).")
+
+
+def kursy_portfela(tickery):
+    """Notowania i prognozy trzymanych spółek i ETF-ów + SPY + kursy walut do złotego -> {kursy, waluty}. Czego nie udało się pobrać, tego nie ma w wyniku."""
+    def jeden(s):
+        try:
+            x = _notowanie(s)
+            if x and s != "SPY" and x["typ"] == "EQUITY":
+                x["prognozy"] = _prognozy(_yf().Ticker(s), s)
+            return s, x
+        except Exception:
+            return s, None
+
+    def waluta(w):   # kurs 1 jednostki; „GBp” = pensy
+        try:
+            h = _yf().Ticker(f"{w.upper()}PLN=X").history(period="5d")["Close"].dropna()
+            return w, float(h.iloc[-1]) / (100 if w == "GBp" else 1)
+        except Exception:
+            return w, None
+    with ThreadPoolExecutor(4) as p:
+        k = {s: x for s, x in p.map(jeden, dict.fromkeys([*tickery, "SPY"])) if x}
+        w = {a: b for a, b in p.map(waluta, {x["waluta"] for x in k.values()} - {"PLN"}) if b}
+    return {"kursy": k, "waluty": {**w, "PLN": 1.0}}
+
+
 def spolka(t, wig):
     """Kursy, informacje i wyniki roczne jednej spółki. `wig()` = tygodnie WIG, potrzebne tylko dla spółek z GPW. Brak informacji nie blokuje wykresów; brak kursów = błąd."""
     yf, s = _yf(), symbol(t)
@@ -217,9 +325,17 @@ def spolka(t, wig):
     y = yf.Ticker(s)
     i = _info(y)
     info = {k: i.get(v) for k, v in INFO.items()}
-    niepelne = not info["sektor"] and info["typ"] in (None, "EQUITY")
-    if niepelne and "." not in s:   # spółka z USA: braki uzupełnia Finviz
-        info |= {k: v for k, v in _z_finviz(s).items() if info.get(k) is None}
+    if not info["typ"] or not info["nazwa"] or not info["waluta"]:   # Yahoo odmówiło informacji: podstawowe dane są też przy kursach
+        try:
+            m = _notowanie(s) or {}
+            info |= {a: info[a] or m.get(a) for a in ("typ", "nazwa", "waluta")}
+        except Exception:
+            pass
+    etf = info["typ"] == "ETF"
+    niepelne = not info["sektor"] and not etf
+    fv = _z_finviz(s) if "." not in s and not etf else {}
+    if niepelne and fv:   # spółka z USA: braki uzupełnia Finviz
+        info |= {k: v for k, v in fv.items() if k not in ("prognozy", "wsk") and info.get(k) is None}
         info["waluta"] = info["waluta"] or "USD"
         niepelne = not info["sektor"]
     if not info["nazwa"] and not i.get("shortName"):
@@ -232,6 +348,12 @@ def spolka(t, wig):
     info["max52"], info["min52"] = info["max52"] or max(px[s]["h"][-52:]), info["min52"] or min(px[s]["l"][-52:])
     if i.get("earningsTimestampStart"):
         info["raport"] = dt.datetime.fromtimestamp(i["earningsTimestampStart"], dt.timezone.utc).date().isoformat()
+    if etf:
+        try:
+            f = y.funds_data.top_holdings
+            info["sklad"] = [[str(a), float(b)] for a, b in zip(f["Name"], f["Holding Percent"])][:10]
+        except Exception:
+            pass
     lata = []
     try:
         f = y.income_stmt
@@ -241,7 +363,7 @@ def spolka(t, wig):
                 lata.append([kol.strftime("%Y-%m"), p, z if z == z else None])
     except Exception:
         pass
-    return {"t": s, "info": info, "lata": lata[::-1], "tyg": px[s], "indeksy": {"WIG": wig()} if s.endswith(".WA") else {"SPY": px.get("SPY"), "QQQ": px.get("QQQ")}, "niepelne": niepelne}
+    return {"t": s, "info": info, "lata": lata[::-1], "tyg": px[s], "indeksy": {"WIG": wig()} if s.endswith(".WA") else {"SPY": px.get("SPY"), "QQQ": px.get("QQQ")}, "niepelne": niepelne, "prognozy": None if etf else _prognozy(y, s, fv), "wsk": None if etf else fv.get("wsk") or _wskazniki(y, peg=i.get("trailingPegRatio"))}
 
 
 def szukaj(q):

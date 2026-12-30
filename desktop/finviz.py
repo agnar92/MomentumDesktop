@@ -113,6 +113,7 @@ def parse_page(page):
 
 
 KARTA = {"mc": "Market Cap", "pe": "P/E", "fpe": "Forward P/E", "ps": "P/S", "cena": "Price"}
+KARTA_PROG = {"zysk0": "EPS this Y", "zysk1": "EPS next Y", "zysk5": "EPS next 5Y"}   # prognozy analityków, wzrost zysku na akcję
 KARTA_PROC = {"marza_brutto": "Gross Margin", "marza_op": "Oper. Margin", "marza_netto": "Profit Margin", "roe": "ROE", "wzrost_przych": "Sales Q/Q", "wzrost_zysku": "EPS Q/Q"}
 
 
@@ -123,6 +124,16 @@ def parse_karta(page):
     w = dict(zip(k[::2], k[1::2]))
     out = {a: parse_number(w.get(b)) for a, b in KARTA.items()}
     out |= {a: v / 100 for a, b in KARTA_PROC.items() if (v := parse_number(w.get(b))) is not None}
+    prog = {a: v / 100 for a, b in KARTA_PROG.items() if "%" in (w.get(b) or "") and (v := parse_number(w.get(b))) is not None}
+    out["prognozy"] = {**prog, "zrodlo": "Finviz"} if prog else None
+    p5 = (w.get("Sales past 3/5Y") or "").split()
+    p5 = parse_number(p5[1]) if len(p5) == 2 else None
+    pfcf, kap = parse_number(w.get("P/FCF")), out.get("mc")
+    ulamek = lambda n: None if (v := parse_number(w.get(n))) is None else v / 100
+    # wskaźniki na kafelki: [wartość, lat (tylko przychody z kilku lat)]; Finviz przy ujemnej wolnej gotówce nie podaje P/FCF
+    wsk = {"przych5": [(1 + p5 / 100) ** 5 - 1, 5] if p5 is not None else None, "przych1": [ulamek("Sales Y/Y TTM")], "zysk1": [ulamek("EPS Y/Y TTM")], "roe": [ulamek("ROE")], "roic": [ulamek("ROIC")],
+           "de": [parse_number(w.get("Debt/Eq"))], "fcf": [kap / pfcf if kap and pfcf else None], "peg": [parse_number(w.get("PEG"))]}
+    out["wsk"] = {a: v for a, v in wsk.items() if v and v[0] is not None} or None
     for a, b in (("sektor", "f=sec_"), ("branza", "f=ind_"), ("kraj", "f=geo_")):
         out[a] = next((x.text_content().strip() for x in tree.xpath(f'//a[contains(@href, "{b}")]')), None)
     out["nazwa"] = next((x.text_content().strip() for x in tree.xpath("//h2")), None)

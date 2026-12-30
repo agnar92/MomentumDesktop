@@ -24,11 +24,12 @@ def _l(x):
 
 def prompt(k, dzis):
     """`k` = karta z Api.karta."""
+    etf = k["info"].get("typ") == "ETF"
     i, w = k["info"], k["info"].get("waluta") or ""
     lata = "; ".join(f"{r[0]}: przychody {_kw(r[1], w)}, zysk netto {_kw(r[2], w)}" for r in k["lata"]) or "brak"
-    return f"""Jesteś doświadczonym analitykiem giełdowym. Dziś jest {dzis}. Przeszukaj internet i oceń, czy wzrost kursu tej spółki ma szansę trwać przez najbliższe 3–12 miesięcy.
+    return f"""Jesteś doświadczonym analitykiem giełdowym. Dziś jest {dzis}. Przeszukaj internet i oceń, czy wzrost kursu {"tego ETF-u" if etf else "tej spółki"} ma szansę trwać przez najbliższe 3–12 miesięcy.
 
-Spółka: {i['nazwa']} ({k['t']}), {i.get('sektor') or '?'} / {i.get('branza') or '?'}
+{"ETF" if etf else "Spółka"}: {i['nazwa']} ({k['t']}), {i.get('sektor') or '?'} / {i.get('branza') or '?'}
 Kapitalizacja: {_kw(i.get('mc'), w)}
 
 Moje dane (nie powtarzaj ich, użyj w ocenie):
@@ -38,7 +39,7 @@ Moje dane (nie powtarzaj ich, użyj w ocenie):
 - przychody r/r {_p(i.get('wzrost_przych'), 0)}, zysk r/r {_p(i.get('wzrost_zysku'), 0)}, marża operacyjna {_p(i.get('marza_op'), 0)}
 - wyniki roczne: {lata}
 
-Sprawdź w źródłach: ostatni raport i prognozy zarządu, co konkretnie podnosi kurs, czy wyniki to potwierdzają, konkurencję, zadłużenie, emisje akcji, najbliższe ważne daty.
+Sprawdź w źródłach: {"skład i koszt funduszu, które spółki i branże dają wzrost, czy ich wyniki to potwierdzają, wycenę całego indeksu" if etf else "ostatni raport i prognozy zarządu, co konkretnie podnosi kurs, czy wyniki to potwierdzają, konkurencję, zadłużenie, emisje akcji"}, najbliższe ważne daty.
 Zasady: tylko fakty z linkiem do źródła; czego nie znajdziesz, wpisz „brak danych”; nie podawaj cen docelowych; bądź krytyczny, bo sam silny wzrost kursu nie jest argumentem.
 
 Ocena dalszego wzrostu: 1 = {OCENY[1]}, 2 = {OCENY[2]}, 3 = {OCENY[3]}, 4 = {OCENY[4]}, 5 = {OCENY[5]}.

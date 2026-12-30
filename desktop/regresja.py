@@ -9,6 +9,10 @@ BETA_MIN_MIES = 24    # krócej notowana spółka nie ma bety i odpada
 ZMIENNOSC = 0.25
 NADMIAR = 2           # pozycja za duża, gdy jest warta ponad 2 × tyle, ile wypada po równo (przy 10 spółkach 20 %)
 NERWY = {"USA": (1.08, 1.62), "GPW": (1.0, 1.44)}   # granice spokojna / zwykła / nerwowa: trzecie części wszystkich spółek w teście 2010–2026
+ZAKRESY = (30, 52, 104, 260)
+# % przypadków, w których kurs był wyżej po 6 i 12 miesiącach (etap 236: USA od 10 mld USD ze spółkami wycofanymi i GPW, 2008–2026)
+SZANSA = {"USA": {"zwykle": (61, 64), "góra": (63, 64), "krótka góra": (60, 65), "krótka dół": (59, 63), "dół": (57, 61)},
+          "GPW": {"zwykle": (57, 60), "góra": (61, 64), "krótka góra": (60, 61), "krótka dół": (52, 56), "dół": (54, 60)}}
 OBROT_MIN = 5e5       # GPW: mniejszy obrót tygodniowy (mediana z pół roku, zł) = ostrzeżenie
 
 
@@ -18,18 +22,59 @@ def zamkniete(d, today=None):
     return sum(1 for x in d if dt.date.fromisoformat(x) + dt.timedelta(days=5) <= today)
 
 
-def linia(c):
-    """Linia najmniejszych kwadratów na logarytmie kursu z 30 tygodni: {v: wartości, kat: wzrost na tydzień, z: kurs względem końca linii,
+def linia(c, n=TYG):
+    """Linia najmniejszych kwadratów na logarytmie kursu z n (30) tygodni: {v: wartości, kat: wzrost na tydzień, z: kurs względem końca linii,
     s: typowe odchylenie kursu od linii (logarytm; kanał = ± 2 × s)} albo None."""
-    c = c[-TYG:]
-    if len(c) < TYG or any(not x or x <= 0 for x in c):
+    c = c[-n:]
+    if len(c) < n or any(not x or x <= 0 for x in c):
         return None
     y = [math.log(x) for x in c]
-    sx, sy = (TYG - 1) / 2, sum(y) / TYG
-    b = sum((i - sx) * (v - sy) for i, v in enumerate(y)) / sum((i - sx) ** 2 for i in range(TYG))
-    v = [math.exp(sy + b * (i - sx)) for i in range(TYG)]
+    sx, sy = (n - 1) / 2, sum(y) / n
+    b = sum((i - sx) * (v - sy) for i, v in enumerate(y)) / sum((i - sx) ** 2 for i in range(n))
+    v = [math.exp(sy + b * (i - sx)) for i in range(n)]
     reszta = sum((q - math.log(x)) ** 2 for q, x in zip(y, v))
-    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(reszta / TYG)}
+    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(reszta / n)}
+
+
+def linie(c):
+    """Linie z 30 tygodni, 1 roku, 2 i 5 lat (tylko te, na które starcza historii): [{w: zakres, n: tygodni, kat, razem: wzrost linii przez cały zakres, z, s, v0, v1}]."""
+    o = []
+    for w in ZAKRESY:
+        n = min(w, len(c)) if len(c) >= 0.96 * w else w   # 5 lat z Yahoo to czasem 259 zamkniętych tygodni
+        ln = linia(c, n)
+        if ln:
+            o.append({"w": w, "n": n, "kat": ln["kat"], "razem": ln["v"][-1] / ln["v"][0] - 1, "z": ln["z"], "s": ln["s"], "v0": ln["v"][0], "v1": ln["v"][-1]})
+    return o
+
+
+def szansa(ls, t, etf=False):
+    """Jak często kurs był wyżej po 6 i 12 miesiącach przy takim samym układzie linii: {uklad, m6, m12, zw6, zw12} (%, zw = zwykle, przy każdym układzie). To częstości z przeszłości, nie prognoza."""
+    if len(ls) < 2 or ls[0]["w"] != TYG:
+        return None
+    gora = [x["kat"] > 0 for x in ls]
+    u = "góra" if all(gora) else "dół" if not any(gora) else "krótka góra" if gora[0] else "krótka dół"
+    if etf:   # fundusze: tylko zwykła częstość S&P 500 od 1957 r., bo układów było za mało, żeby coś z nich wnioskować
+        return {"uklad": u, "m6": None, "m12": None, "zw6": 69, "zw12": 74}
+    q = SZANSA["GPW" if t.endswith(".WA") else "USA"]
+    return {"uklad": u, "m6": q[u][0], "m12": q[u][1], "zw6": q["zwykle"][0], "zw12": q["zwykle"][1]}
+
+
+def ocena_linii(ls, indeks, nazwa, etf=False):
+    """Własna spółka albo ETF, bez miejsca na liście: {co: dobrze / uwaga / slabo, opis}. W teście (etap 235) spółki z opadającą linią albo wolniejsze od indeksu wypadały potem słabiej; ETF-ów nie testowano."""
+    if not ls or ls[0]["w"] != TYG:
+        return {"co": "brak", "opis": "za krótka historia na linię z 30 tygodni"}
+    a, i = ls[0], linia(indeks)
+    wolniej = bool(i) and a["kat"] <= i["kat"]
+    rosnie, pod = a["kat"] > 0, math.log(1 + a["z"]) < -2 * max(a["s"], 0.005)
+    if etf:
+        return {"co": "dobrze", "opis": "linia z 30 tygodni rośnie"} if rosnie else {"co": "uwaga", "opis": "linia z 30 tygodni opada"}
+    if not rosnie and wolniej:
+        return {"co": "slabo", "opis": f"linia opada i jest słabsza od {nazwa}"}
+    if not rosnie:
+        return {"co": "uwaga", "opis": f"linia opada, ale wolniej niż {nazwa}"}
+    if pod:
+        return {"co": "uwaga", "opis": "linia rośnie, ale kurs spadł pod kanał"}
+    return {"co": "uwaga", "opis": f"rośnie wolniej niż {nazwa}"} if wolniej else {"co": "dobrze", "opis": f"rośnie szybciej niż {nazwa}"}
 
 
 def nerwowosc(c, gpw=False):

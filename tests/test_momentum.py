@@ -158,8 +158,8 @@ def test_kandydaci():
 
 def test_parse_karta():
     k = parse_karta('<h2>Firma Inc</h2><a href="screener?f=sec_technology">Technology</a><table class="js-snapshot-table snapshot-table2"><tr><td>Market Cap</td><td>412.19B</td><td>P/E</td><td>-</td></tr>'
-                    '<tr><td>Oper. Margin</td><td>3.44%</td><td>Sales Q/Q</td><td>-39.25%</td></tr></table>')
-    assert k == {"mc": pytest.approx(412.19e9), "marza_op": pytest.approx(0.0344), "wzrost_przych": pytest.approx(-0.3925), "sektor": "Technology", "nazwa": "Firma Inc"}
+                    '<tr><td>Oper. Margin</td><td>3.44%</td><td>Sales Q/Q</td><td>-39.25%</td></tr><tr><td>EPS next Y</td><td>24.12</td><td>EPS next Y</td><td>20.06%</td></tr></table>')
+    assert k == {"mc": pytest.approx(412.19e9), "marza_op": pytest.approx(0.0344), "wzrost_przych": pytest.approx(-0.3925), "sektor": "Technology", "nazwa": "Firma Inc", "prognozy": {"zysk1": pytest.approx(0.2006), "zrodlo": "Finviz"}}
 
 
 def skan(n=60, odwrotnie=False, bez=0):
@@ -221,6 +221,17 @@ class Zrodlo:
             raise OSError("brak sieci")
         return {"t": t, "info": {**dict.fromkeys(dane.INFO), "nazwa": "Firma", "mc": 2e10, "gielda": "NMS"}, "lata": [["2025-12", 5e9, -1e8]], "tyg": seria(200, 0.02), "indeksy": {"WIG": wig()} if t.endswith(".WA") else {"SPY": seria(200, c=[100 + i % 13 for i in range(200)]), "QQQ": seria(150)}}
 
+    def _not(self, t):
+        return {"tyg": seria(260, 0.01), "cena": 100.0, "waluta": "EUR" if t.endswith(".DE") else "USD", "typ": "ETF" if t.endswith(".DE") else "EQUITY", "nazwa": f"{t} Inc", "prognozy": {"zysk1": 0.2, "zrodlo": "Yahoo"}}
+
+    def znajdz(self, t):
+        return dane.symbol(t), self._not(dane.symbol(t))
+
+    def kursy_portfela(self, tickery):
+        if not self.siec:
+            return {"kursy": {}, "waluty": {}}
+        return {"kursy": {t: self._not(t) for t in tickery} | {"SPY": {**self._not("SPY"), "tyg": seria(260, 0.002)}}, "waluty": {"PLN": 1.0, "USD": 4.0, "EUR": 4.0}}
+
     def szukaj(self, q):
         return [{"t": q.upper(), "n": "x", "g": "y"}]
 
@@ -249,7 +260,9 @@ def test_api(api):
     assert ind["QQQ"][0] == 100 and ind["QQQ"][-1] is None and ind["SPY"][-1] == 100 + 199 % 13
     assert "ocena_wzrostu" in k["prompt"] and "Firma" in k["prompt"] and "None" not in k["prompt"]
     api.zapisz({"t": "T0", "mam": True, "nazwa": "Firma"})
-    api.zapisz({"t": "T45", "mam": True})
+    api.zapisz({"t": "T45", "mam": True})                           # poza pierwszą 30 = własna, więc lista jej nie wypomina
+    assert "T45" not in {x["t"] for x in api.stan()["rows"]} and api.karta("T45")["wpis"]["grupa"] == "wlasna"
+    api.zapisz({"t": "T45", "grupa": "lista"})
     api.dodaj_analize({"t": "T0", "tekst": json.dumps(ODP)})
     api.dodaj_analize({"t": "T0", "tekst": json.dumps({**ODP, "ocena_wzrostu": 2})})
     r = {x["t"]: x for x in api.stan()["rows"]}
@@ -290,6 +303,65 @@ def test_karta_ze_starej_wersji(api):
     p.mkdir(exist_ok=True)
     (p / "T0.json").write_text(json.dumps({"czas": time.time(), "t": "T0", "spy": None}))
     assert api.karta("T0")["kurs"]["indeksy"]["SPY"]
+
+
+def test_linie_i_ocena():
+    c = [100 * 0.995 ** i for i in range(200)] + [100 * 0.995 ** 200 * 1.02 ** i for i in range(60)]   # długo spada, od 60 tygodni rośnie
+    ls = R.linie(c)
+    assert [x["w"] for x in ls] == [30, 52, 104, 260] and ls[0]["kat"] == pytest.approx(0.02) and ls[3]["kat"] < 0
+    assert R.szansa(ls, "X")["uklad"] == "krótka góra" and R.szansa(ls, "X.WA")["zw12"] == 60 and R.szansa(ls, "X", True)["m12"] is None
+    assert len(R.linie(c[-251:])) == 4 and len(R.linie(c[-200:])) == 3 and R.szansa([], "X") is None
+    plaski, szybki = [100 * 1.001 ** i for i in range(60)], [100 * 1.05 ** i for i in range(60)]
+    assert R.ocena_linii(ls, plaski, "SPY")["co"] == "dobrze" and R.ocena_linii(ls, szybki, "SPY")["co"] == "uwaga"
+    sp = R.linie([100 * 0.98 ** i for i in range(60)])
+    assert R.ocena_linii(sp, plaski, "SPY")["co"] == "slabo" and R.ocena_linii(sp, plaski, "SPY", True)["co"] == "uwaga" and R.ocena_linii([], plaski, "SPY")["co"] == "brak"
+
+
+def test_portfel(api):
+    assert api.portfel()["rows"] == []
+    assert api.dodaj_pozycje({"t": "t50", "szt": 10, "koszt": 50}) == {"t": "T50", "nazwa": "T50 Inc"}
+    api.dodaj_pozycje({"t": "VWCE.DE", "szt": 5})
+    api.zapisz({"t": "T0", "mam": True, "szt": 1})                  # z karty, z pierwszej 30 = według listy
+    p = api.portfel()
+    r = {x["t"]: x for x in p["rows"]}
+    assert (r["T50"]["gr"], r["VWCE.DE"]["gr"], r["T0"]["gr"]) == ("wlasna", "etf", "lista")
+    assert r["T50"]["wart"] == 4000 and r["VWCE.DE"]["wart"] == 2000 and p["razem"] == 6400 and r["T50"]["u"] == 0.625 and r["T50"]["zysk"] == 1 and p["zysk"] == 2000
+    assert "m" not in r["T50"] and r["T50"]["stan"]["co"] == "dobrze" and r["T0"]["m"]["co"] == "trzymaj" and r["T50"]["prognozy"]["zysk1"] == 0.2
+    assert not [x for x in api.stan()["rows"] if x["t"] == "T50"] and api.stan()["brak_szt"] == []
+    for t in ("T51", "T52", "T53"):
+        api.dodaj_pozycje({"t": t, "szt": 1})
+    r = {x["t"]: x for x in api.portfel()["rows"]}
+    assert r["T50"]["duza"] == pytest.approx(1 / 3) and "duza" not in r["VWCE.DE"] and "duza" not in r["T51"]
+    api.zapisz({"t": "T50", "mam": False})
+    assert "T50" not in {x["t"] for x in api.portfel()["rows"]}
+    api.zrodlo.siec = False                                         # bez sieci: ostatnie zapisane
+    assert api.portfel(True)["stare"] and len(api.portfel()["rows"]) == 5
+
+
+def test_wskazniki():
+    import pandas as pd
+    k = parse_karta('<table class="js-snapshot-table snapshot-table2"><tr><td>Market Cap</td><td>100B</td><td>Sales past 3/5Y</td><td>16.12% 10.00%</td><td>Sales Y/Y TTM</td><td>17.91%</td><td>ROIC</td><td>-5%</td>'
+                    '<td>Debt/Eq</td><td>0.25</td><td>P/FCF</td><td>25.00</td><td>PEG</td><td>1.50</td></tr></table>')["wsk"]
+    assert k == {"przych5": [pytest.approx(0.61051), 5], "przych1": [pytest.approx(0.1791)], "roic": [-0.05], "de": [0.25], "fcf": [4e9], "peg": [1.5]}
+
+    class Y:
+        income_stmt = pd.DataFrame({"b": [200.0, 30, 40, 0.2], "a": [160.0, 20, 30, 0.2], "z": [100.0, 10, 20, 0.2]}, index=["Total Revenue", "Net Income", "EBIT", "Tax Rate For Calcs"])
+        balance_sheet = pd.DataFrame({"b": [150.0, 75, 160]}, index=["Stockholders Equity", "Total Debt", "Invested Capital"])
+        ttm_cashflow = pd.DataFrame({"t": [-5.0]}, index=["Free Cash Flow"])
+    assert dane._wskazniki(Y()) == {"przych5": [1.0, 2], "przych1": [0.25, "rok"], "zysk1": [0.5, "rok"], "roe": [0.2], "de": [0.5], "roic": [pytest.approx(0.2)], "fcf": [-5.0]}
+    assert dane._wskazniki(object()) is None
+
+
+def test_prognozy(monkeypatch):
+    import pandas as pd
+
+    class Y:
+        revenue_estimate = pd.DataFrame({"growth": [0.1, 0.2]}, index=["0y", "+1y"])
+        earnings_estimate = pd.DataFrame({"growth": [0.3, float("nan")], "numberOfAnalysts": [9, 8]}, index=["0y", "+1y"])
+        eps_trend = pd.DataFrame({"current": [1.0, 2.2], "90daysAgo": [1.0, 2.0]}, index=["0y", "+1y"])
+    assert dane._prognozy(Y(), "X", {}) == {"przych0": 0.1, "przych1": 0.2, "zysk0": 0.3, "rew": pytest.approx(0.1), "n": 8, "zrodlo": "Yahoo"}
+    monkeypatch.setattr(dane, "_z_finviz", lambda s: {"prognozy": {"zysk1": 0.2, "zrodlo": "Finviz"}})
+    assert dane._prognozy(object(), "X")["zrodlo"] == "Finviz" and dane._prognozy(object(), "X.WA") is None
 
 
 def test_serwer(api):

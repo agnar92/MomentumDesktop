@@ -123,7 +123,7 @@ class Api:
         zl = next((x for x in rank if x["t"] == t), None)
         wp = self._wpis(t)
         poz, _ = self._pozycje(rynek(t), self._wpisy(), ls.get("rows", []))
-        k = {"t": t, "poz": poz.get(t), "maly_obrot": rynek(t) == "GPW" and (w["obrot"] or 0) < R.OBROT_MIN, "info": i, "lata": z["lata"], "kt": w["kt"], "bt": w["bt"], "r6": w["r6"], "z": ln and ln["z"], "s": ln and ln["s"], "r2": ln and ln["r2"], "cena": i.get("cena") or w["cena"], "stare": stare, "niepelne": bool(z.get("niepelne")),
+        k = {"t": t, "poz": poz.get(t), "maly_obrot": rynek(t) == "GPW" and (w["obrot"] or 0) < R.OBROT_MIN, "info": i, "lata": z["lata"], "kt": w["kt"], "bt": w["bt"], "r6": w["r6"], "z": ln and ln["z"], "s": ln and ln["s"], "nerw": w["nerw"], "cena": i.get("cena") or w["cena"], "stare": stare, "niepelne": bool(z.get("niepelne")),
              "pobrano": dt.datetime.fromtimestamp(z["czas"]).strftime("%Y-%m-%d %H:%M"), "miejsce": R.miejsce(rank, zl or w, wp["mam"]) if rank else None, "wpis": wp,
              "kurs": {"x": ty["d"], **{q: ty[q] for q in "ohlc" if q in ty}, "indeksy": {n: R.wyrownaj(ty["d"], v) for n, v in z["indeksy"].items()},
                       "linia": [None] * (len(ty["c"]) - R.TYG) + ln["v"] if ln else None}}

@@ -9,7 +9,7 @@
     const kol = (x) => ok(x) ? (x < 0 ? "minus" : "plus") : "";
     const OCENY = { 1: "wzrost raczej się skończył", 2: "słaby potencjał", 3: "trudno powiedzieć", 4: "dobry potencjał", 5: "bardzo dobry potencjał" };
     const TOKEN = new URLSearchParams(location.hash.slice(1)).get("t") || "";
-    let stan = null, otwarte = [], widok = "", dane = {}, nrSzuk = 0, reszta = false, rynek = "USA";
+    let stan = null, otwarte = [], widok = "", dane = {}, nrSzuk = 0, rynek = "USA";
 
     async function api(sciezka, cialo) {
         const r = await fetch("/api/" + sciezka, { method: cialo ? "POST" : "GET", headers: { "X-Token": TOKEN }, body: cialo ? JSON.stringify(cialo) : undefined });
@@ -24,23 +24,25 @@
     const pill = (w) => w.co === "trzymaj" && w.poz && w.poz.szt ? '<span class="pill zmniejsz">zmniejsz</span>' : `<span class="pill ${w.co}">${CO[w.co]}</span>`;
     const ile = (p) => `${num(p.szt, Number.isInteger(p.szt) ? 0 : 2)} szt.`;
     const nadmiar = (p) => `${num(p.u * 100, 0)} % Twoich spółek, limit ${num(p.limit * 100, 0)} %: sprzedaj ok. ${ile(p)}`;
+    const nerw = (x) => !x ? '<span class="mut">–</span>' : `<span class="${x.co === "nerwowa" ? "nerw" : x.co === "spokojna" ? "plus" : "mut"}">${x.co}</span>`;
+    const NERW = "Wahania wokół linii wobec zwykłych tygodniowych ruchów tej samej spółki";
     function tabela(rows) {
-        return `<div class="przew"><table><thead><tr><th title="Strzałka: zmiana miejsca od 4 tygodni">#</th><th>Spółka</th><th>30 tygodni</th><th class="n">Linia na tydzień</th><th class="n">6 miesięcy</th><th class="n">Beta</th><th>Co zrobić</th><th>Dalszy wzrost</th></tr></thead><tbody>${rows.map((w) => `
+        return `<div class="przew"><table><thead><tr><th title="Strzałka: zmiana miejsca od 4 tygodni">#</th><th>Spółka</th><th>30 tygodni</th><th class="n">Linia na tydzień</th><th class="n">6 miesięcy</th><th class="n">Beta</th><th title="${NERW}">Nerwowość</th><th>Co zrobić</th><th>Dalszy wzrost</th></tr></thead><tbody>${rows.map((w, i) => `${w.m > 10 && i && rows[i - 1].m <= 10 ? '<tr class="przedzial"><td colspan="9">Miejsca 11–30: nie kupuj, ale jeśli masz, trzymaj</td></tr>' : ""}
             <tr data-t="${esc(w.t)}"><td><b>${w.m || "–"}</b>${ruch(w)}</td><td><button class="link">${esc(w.n)}</button><small>${esc(w.t)}${w.s ? " · " + esc(w.s) : ""}${w.maly_obrot ? ' · <span class="minus">mały obrót</span>' : ""}</small></td>
-            <td>${w.mini ? WY.miniLinia(w.mini.c, w.mini.l) : ""}</td><td class="n"><b>${proc(w.kt, 1)}</b></td><td class="n">${proc(w.r6)}</td><td class="n">${num(w.bt)}</td><td>${pill(w)}${w.co === "sprzedaj" ? `<small>${esc(w.opis)}</small>` : w.poz ? `<small>${w.poz.szt ? nadmiar(w.poz) : `${num(w.poz.u * 100, 0)} % Twoich spółek`}</small>` : ""}</td><td>${w.ocena ? `<b>${w.ocena} / 5</b>` : '<span class="mut">–</span>'}</td></tr>`).join("")}</tbody></table></div>`;
+            <td>${w.mini ? WY.miniLinia(w.mini.c, w.mini.l) : ""}</td><td class="n"><b>${proc(w.kt, 1)}</b></td><td class="n">${proc(w.r6)}</td><td class="n">${num(w.bt)}</td><td>${nerw(w.nerw)}</td><td>${pill(w)}${w.co === "sprzedaj" ? `<small>${esc(w.opis)}</small>` : w.poz ? `<small>${w.poz.szt ? nadmiar(w.poz) : `${num(w.poz.u * 100, 0)} % Twoich spółek`}</small>` : ""}</td><td>${w.ocena ? `<b>${w.ocena} / 5</b>` : '<span class="mut">–</span>'}</td></tr>`).join("")}</tbody></table></div>`;
     }
     function lista() {
         if (!stan) return "";
         const gpw = rynek === "GPW", przel = `<p class="oceny" role="group" aria-label="Rynek">${[["USA", "USA"], ["GPW", "GPW"]].map(([r, n]) => `<button data-rynek="${r}" aria-pressed="${r === rynek}">${n}</button>`).join("")}</p>`;
         if (!stan.data) return `${przel}<section><h1>Nie ma jeszcze listy ${gpw ? "GPW" : "USA"}</h1><p>Kliknij „Pobierz listę”. Trwa to zwykle poniżej ${gpw ? "dwóch minut" : "minuty"} i wymaga internetu.</p></section>`;
-        const top = stan.rows.filter((w) => w.m && w.m <= 10), r30 = stan.rows.filter((w) => w.m > 10), sprz = stan.rows.filter((w) => w.co === "sprzedaj"), u = stan.udzial;
-        return `${przel}<section><h1>10 spółek o najbardziej stromej linii</h1>
+        const top = stan.rows.filter((w) => w.m), sprz = stan.rows.filter((w) => w.co === "sprzedaj"), u = stan.udzial;
+        return `${przel}<section><h1>30 spółek o najbardziej stromej linii</h1>
             <p class="mut male">${gpw ? `GPW: WIG20 + mWIG40 + sWIG80 (${stan.ile} spółek), beta do całego WIG poniżej 2` : "USA, od 10 mld USD, beta poniżej 2"}, linia regresji z 30 zamkniętych tygodni. Pobrano ${esc(stan.data)}, ostatni tydzień od ${esc(stan.tydzien)}.</p>
             <div class="liczby">${u ? `<div><small>Dziś w akcjach</small><b>${num(u.u * 100, 0)} %</b><small>po ${num(u.u * 10)} % na spółkę${u.u < 1 ? ", reszta w gotówce" : ""}</small></div>` : ""}
             ${ok(stan.rynek) ? `<div><small>${gpw ? "WIG" : "S&amp;P 500"} i średnia z 10 miesięcy</small><b class="${kol(stan.rynek)}">${stan.rynek < 0 ? "poniżej" : "powyżej"} (${proc(stan.rynek, 1)})</b><small>${stan.rynek < 0 ? "rynek słaby, rozważ wstrzymanie zakupów" : "rynek mocny"}</small></div>` : ""}</div>
             ${stan.brak_szt.length ? `<p class="male">Wpisz liczbę akcji na kartach: <b>${stan.brak_szt.map(esc).join(", ")}</b>. Wtedy program powie, gdy któraś pozycja za bardzo urośnie.</p>` : ""}
             ${tabela(top)}
-            <details id="reszta"${reszta ? " open" : ""}><summary>Miejsca 11–30: nie kupuj, ale jeśli masz, trzymaj</summary>${tabela(r30)}</details>
+            <p class="mut male"><b>Nerwowość</b> mówi, czy spółka waha się wokół swojej linii mocniej niż zwykle. To tylko informacja: nie zmienia miejsca ani zasad. W teście strome, ale nerwowe spółki wypadały średnio słabiej, choć różnica nie jest pewna.</p>
             ${sprz.length ? `<h2 style="margin-top:16px">Twoje spółki do sprzedaży</h2>${tabela(sprz)}` : ""}
             ${stan.nowe.length ? `<p class="male">Zaznaczone po ostatnim pobraniu listy: ${stan.nowe.map((x) => esc(x.t)).join(", ")}. Pobierz listę, żeby zobaczyć, co z nimi zrobić.</p>` : ""}</section>
             <section><h2>Zasady (sprawdzaj raz w miesiącu)</h2><ol><li><b>Kup</b> 10 pierwszych, każdą za tyle samo.</li><li><b>Trzymaj</b>, dopóki spółka jest w pierwszej 30.</li>
@@ -72,9 +74,9 @@
         const odch = q.linia ? Math.log(1 + k.z) / k.s : 0, gdzie = odch > 2 ? "nad kanałem" : odch < -2 ? "pod kanałem" : "w kanale";
         const wsp = (v, t) => { const a = v && v[n - 1], b = v && v[n - 1 - t]; return ok(a) && ok(b) ? a / b - 1 : null; }, r6 = wsp(q.c, 26), i6 = wsp(q.indeksy[rynekN], 26), nad = ok(r6) && ok(i6) ? (1 + r6) / (1 + i6) - 1 : null;
         return `<section id="wykresy"><div class="nag"><h2>Kurs i linia z 30 tygodni</h2><span class="prawo oceny">${Object.entries(ZAKRESY).map(([z, t]) => `<button data-zakres="${z}" aria-pressed="${+z === zakres}">${t}</button>`).join("")}<label><input type="checkbox" id="tlo"${tlo ? " checked" : ""}> ${nazwy.join(" i ")}</label></span></div>
-            ${q.linia ? `<div class="liczby"><div><small>Linia na tydzień</small><b class="${kol(k.kt)}">${proc(k.kt, 1)}</b><small>decyduje o miejscu</small></div><div><small>Kurs wobec linii</small><b>${proc(k.z)}</b><small>${gdzie}</small></div><div><small>Równość wzrostu</small><b>${num(k.r2 * 100, 0)} / 100</b><small>${k.r2 >= 0.85 ? "bardzo równy" : k.r2 >= 0.6 ? "umiarkowanie równy" : "skokami"}</small></div>${ok(nad) ? `<div><small>Wobec ${rynekN}, 6 miesięcy</small><b class="${kol(nad)}">${proc(nad)}</b><small>${nad < 0 ? "słabsza od rynku" : "silniejsza od rynku"}</small></div>` : ""}</div>` : ""}
+            ${q.linia ? `<div class="liczby"><div><small>Linia na tydzień</small><b class="${kol(k.kt)}">${proc(k.kt, 1)}</b><small>decyduje o miejscu</small></div><div><small>Kurs wobec linii</small><b>${proc(k.z)}</b><small>${gdzie}</small></div><div title="${NERW}"><small>Nerwowość</small><b>${nerw(k.nerw)}</b><small>${k.nerw ? { spokojna: "waha się mniej niż zwykle", "zwykła": "waha się jak zwykle", nerwowa: "waha się mocniej niż zwykle" }[k.nerw.co] : "za krótka historia"}</small></div>${ok(nad) ? `<div><small>Wobec ${rynekN}, 6 miesięcy</small><b class="${kol(nad)}">${proc(nad)}</b><small>${nad < 0 ? "słabsza od rynku" : "silniejsza od rynku"}</small></div>` : ""}</div>` : ""}
             <p class="mut male">Zmiana w procentach od ${esc(x[0])}, dla spółki i indeksów od tego samego tygodnia (z dywidendami).</p>${w1}${w2}
-            <p class="mut male">Kanał, równość i siła wobec rynku to tylko podgląd. Kupujesz i sprzedajesz według miejsca na liście.</p></section>`;
+            <p class="mut male">Kanał, nerwowość i siła wobec rynku to tylko podgląd. Kupujesz i sprzedajesz według miejsca na liście.</p></section>`;
     }
     const pole = (n, v, k = "") => v === "–" ? "" : `<div><small>${n}</small><b class="${k}">${v}</b></div>`;
     const url = (u) => /^https?:\/\//.test(u || "") ? u : "";
@@ -182,7 +184,6 @@
         const t = widok, k = dane[t]; await zapisz("zapisz", e.target.id === "szt" ? { szt: +e.target.value || null } : { mam: e.target.checked, nazwa: k.info.nazwa, mc: k.info.mc });
         const o = $("odp").value, n = await api("karta?t=" + encodeURIComponent(t)); dane[t] = n; if (widok === t) { rysuj(); $("odp").value = o; }
     });
-    document.addEventListener("toggle", (e) => { if (e.target.id === "reszta") reszta = e.target.open; }, true);
     $("szukaj").addEventListener("submit", (e) => { e.preventDefault(); nrSzuk++; otworz($("q").value); });
     setInterval(() => api("stan").catch(() => {}), 30000);   // znak życia dla trybu przeglądarki
     odswiezStan();

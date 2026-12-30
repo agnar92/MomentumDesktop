@@ -19,9 +19,6 @@ if __name__ == "__main__":
         assert app.dane._start()["dni"], "brak danych WIG w paczce"
         if sys.platform == "win32":
             import webview  # noqa: F401
-
-            from desktop import poczta
-            assert poczta.odkryj(poczta.ukryj("próba ź 1")) == "próba ź 1", "szyfrowanie hasła nie działa"
         print("selftest ok")
     else:
         main(window="--browser" not in sys.argv)

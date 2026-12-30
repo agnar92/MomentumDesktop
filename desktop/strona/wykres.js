@@ -113,15 +113,16 @@
         }
         const konce = [];   // podpisy na końcach linii, rozsunięte tak, żeby na siebie nie zachodziły
         o.serie.forEach((se) => {
-            if (!se.bezLinii) s += `<path d="${sciezka(se.v)}" fill="none" stroke="${se.kolor}" stroke-width="${se.szer || 2}" stroke-linejoin="round" stroke-linecap="round"${se.przer ? ' stroke-dasharray="5 4"' : ""}/>`;
+            const kl = se.klasa ? ` class="${se.klasa}"` : "";
+            if (!se.bezLinii) s += `<path${kl} d="${sciezka(se.v)}" fill="none" stroke="${se.kolor}" stroke-width="${se.szer || 2}" stroke-linejoin="round" stroke-linecap="round"${se.przer ? ' stroke-dasharray="5 4"' : ""}/>`;
             let k = se.v.length - 1; while (k >= 0 && !ok(se.v[k])) k--;
             if (k >= 0 && se.koniec !== false) {
-                s += `<circle cx="${sx(k)}" cy="${sy(se.v[k])}" r="4.5" fill="${se.kolor}" class="kropka"/>`;
-                if (se.nazwa) konce.push({ x: sx(k) + 8, y: sy(se.v[k]) + 4, t: se.etykieta || fmt(se.v[k]), k: se.kolor });
+                s += `<circle cx="${sx(k)}" cy="${sy(se.v[k])}" r="4.5" fill="${se.kolor}" class="kropka ${se.klasa || ""}"/>`;
+                if (se.nazwa) konce.push({ x: sx(k) + 8, y: sy(se.v[k]) + 4, t: se.etykieta || fmt(se.v[k]), k: se.kolor, kl: se.klasa || "" });
             }
         });
         konce.sort((a, b) => a.y - b.y).forEach((e, i) => { if (i) e.y = Math.max(e.y, konce[i - 1].y + 14); });
-        konce.forEach((e) => { s += `<text x="${e.x}" y="${e.y}" class="wart" style="fill:${o.kolorPodpisow ? e.k : ""}">${esc(e.t)}</text>`; });
+        konce.forEach((e) => { s += `<text x="${e.x}" y="${e.y}" class="wart ${e.kl}" style="fill:${o.kolorPodpisow ? e.k : ""}">${esc(e.t)}</text>`; });
         // o.punkty: zaznaczone miejsca z podpisem (np. „tu dół kanału przebija cenę zakupu”, s. 234)
         (o.punkty || []).forEach((p) => { if (!ok(p.v) || p.i < 0 || p.i > n - 1) return;
             s += `<circle cx="${sx(p.i)}" cy="${sy(p.v)}" r="4.5" class="punkt"/><text x="${sx(p.i)}" y="${sy(p.v) + 18}" class="os-t punkt-t" text-anchor="middle">${esc(p.tekst)}</text>`; });

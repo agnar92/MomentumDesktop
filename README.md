@@ -12,7 +12,7 @@ Prosty program na Windows: listy 30 spółek z USA i z GPW (WIG20 + mWIG40 + sWI
    - Pozycja **według listy** (zaznaczona na karcie, gdy spółka jest w pierwszej 30) dostaje „sprzedaj” po wypadnięciu poza 30 i „zmniejsz”, gdy za bardzo urośnie. Zmienisz to jednym wyborem w tabeli.
    - **Szansa, że kurs będzie wyżej** to częstość z lat 2008–2026 przy takim samym układzie linii, pokazana obok zwykłej częstości. Różni się od niej tylko o kilka punktów.
 5. **Podsumowanie na karcie**: jak zachowywały się przez rok papiery o podobnych wahaniach (zły rok, środek, dobry rok, jak często spadek o 20 % po drodze), co mówią wszystkie okresy i analitycy oraz czy kurs i prognozy idą w tę samą stronę. W teście zgodność sygnałów nie zwiększała trafności. Prompt dla AI zawiera wszystkie te dane i pyta też o sentyment.
-6. **Na telefon** (w „Mój portfel”): jeden plik HTML bez skryptów z portfelem i obiema listami; każda spółka otwiera się na cały ekran z pełną kartą. Pierwszy raz trwa kilka minut, bo program pobiera ok. 60 kart. Zapisuje się w `data/na-telefon/`, można go też wysłać na maila. Gmail i iCloud wymagają „hasła do aplikacji”; hasło szyfruje Windows (DPAPI), poza Windows nie jest zapisywane.
+6. **Na telefon** (w „Mój portfel”): jeden plik HTML bez skryptów z portfelem i obiema listami; każda spółka otwiera się na cały ekran z pełną kartą. Pierwszy raz trwa kilka minut, bo program pobiera ok. 60 kart. Zapisuje się w `data/na-telefon/`; skopiuj go na pendrive i otwórz w aplikacji Pliki.
 7. **Wskaźniki na karcie**: wzrost przychodów (5 lat i rok), wzrost zysku, ROE, ROIC, dług do kapitału, wolna gotówka, PEG (USA z Finviz, reszta ze sprawozdań w Yahoo). Tylko informacja.
 
 ## Zasady

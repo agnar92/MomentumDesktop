@@ -54,6 +54,7 @@ def test_zmniejsz():
     assert R.zmniejsz({**p, "B": (30.5, 10.0)})["B"]["szt"] == 6.4  # ułamkowe akcje
     assert R.zmniejsz({"A": (1, 90.0), "B": (1, 10.0)})["A"]["szt"] == 0          # dwie spółki: limitu nie ma
     assert R.zmniejsz({"A": (10, 9.0), "B": (1, 5.0), "C": (1, 5.0)})["A"]["limit"] == pytest.approx(2 / 3)
+    assert R.zmniejsz({**p, "B": (1, 400.0)})["B"]["szt"] == 0      # jednej drogiej akcji nie da się zmniejszyć
     assert R.zmniejsz({}) == {}
 
 
@@ -80,12 +81,16 @@ def test_wig():
         dane.wig_dzienny(get=lambda u, **q: Odp(html_wig(1).text.replace("1 010,00", "10,00")), pauza=0)
 
 
-def test_sklad_wig():
-    s = "".join(f'<td><a href="/notowania/F{i}" title="FIRMA &amp; {i}">F{i:02d} (FIRMA{i})</a></td>' for i in range(300))
-    k = dane.sklad_wig(get=lambda u, **q: Odp('<a href="/notowania/WIG" title="WIG">WIG</a>' + s), log=lambda m: None)
-    assert len(k) == 300 and k[1] == {"t": "F01.WA", "n": "FIRMA & 1", "s": None, "mc": None}
-    k = dane.sklad_wig(get=lambda u, **q: Odp("<html></html>"), log=lambda m: None)   # serwis nie działa: skład dołączony do programu
-    assert len(k) > 250 and "ALE.WA" in {x["t"] for x in k}
+def test_sklad_gpw():
+    def get(u, **q):
+        ind = u.rsplit(":", 1)[1]
+        dop = ("", " (FIRMA)")   # „LPP” albo „ALE (ALLEGRO)”
+        s = "".join(f'<td><a href="/notowania/F{i}" title="FIRMA &amp; {i}">{ind[0].upper()}{i:02d}{dop[i % 2]}</a></td>' for i in range(dane.INDEKSY_GPW[ind]))
+        return Odp(f'<a href="/notowania/{ind.upper()}" title="{ind}">{ind.upper()}</a>' + s)
+    k = dane.sklad_gpw(get=get, log=lambda m: None)
+    assert len(k) == 140 and k[1] == {"t": "W01.WA", "n": "FIRMA & 1", "s": None, "mc": None}
+    k = dane.sklad_gpw(get=lambda u, **q: Odp("<html></html>"), log=lambda m: None)   # serwis nie działa: skład dołączony do programu
+    assert 125 <= len(k) <= 140 and "ALE.WA" in {x["t"] for x in k}
 
 
 def w(t, kt, **k):

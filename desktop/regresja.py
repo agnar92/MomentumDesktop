@@ -78,7 +78,7 @@ def rynek(indeks):
 
 def warunek(w):
     """Dlaczego spółka nie może być na liście ("" = spełnia warunki)."""
-    gpw = w["t"].endswith(".WA")   # GPW: cały WIG, bez progu wielkości
+    gpw = w["t"].endswith(".WA")   # GPW: WIG20 + mWIG40 + sWIG80, bez progu wielkości
     if w.get("usa") is False and not gpw:
         return "listy obejmują tylko giełdy USA i GPW"
     if not gpw and w.get("mc") is not None and w["mc"] < MC_MIN:
@@ -103,7 +103,7 @@ def miejsce(rank, w, mam=False):
 
 def zmniejsz(poz):
     """Które pozycje za bardzo urosły. `poz` = {ticker: (liczba akcji, kurs)} jednego rynku -> {ticker: {u: udział, limit, szt: ile sprzedać (0 = nic)}}.
-    Limit = 2 × równa część: przy 10 spółkach 20 %, przy 5 spółkach 40 %. Sprzedajemy tylko nadwyżkę ponad limit, reszta rośnie dalej."""
+    Limit = 2 × równa część: przy 10 spółkach 20 %, przy 5 spółkach 40 %. Sprzedajemy tylko nadwyżkę ponad limit (pełne akcje w dół), reszta rośnie dalej."""
     razem = sum(n * c for n, c in poz.values())
     if not razem:
         return {}
@@ -112,5 +112,5 @@ def zmniejsz(poz):
     for t, (n, c) in poz.items():
         u = n * c / razem
         ile = (u - limit) * razem / c if u > limit + 1e-9 else 0
-        out[t] = {"u": u, "limit": limit, "szt": math.ceil(ile - 1e-9) if float(n).is_integer() else round(ile, 2)}
+        out[t] = {"u": u, "limit": limit, "szt": math.floor(ile + 1e-9) if float(n).is_integer() else round(ile, 2)}
     return out

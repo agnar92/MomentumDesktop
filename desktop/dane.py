@@ -1,4 +1,4 @@
-"""Pobieranie: kandydaci z Finviz (USA) i skład WIG z BiznesRadar (GPW), kursy tygodniowe i informacje o spółce z Yahoo Finance."""
+"""Pobieranie: kandydaci z Finviz (USA) i składy indeksów z BiznesRadar (GPW), kursy tygodniowe i informacje o spółce z Yahoo Finance."""
 import datetime as dt
 import html
 import io
@@ -18,8 +18,9 @@ INFO = {"nazwa": "longName", "sektor": "sector", "branza": "industry", "kraj": "
         "marza_op": "operatingMargins", "marza_netto": "profitMargins", "roe": "returnOnEquity", "wzrost_przych": "revenueGrowth", "wzrost_zysku": "earningsGrowth",
         "fcf": "freeCashflow", "gotowka": "totalCash", "dlug": "totalDebt", "max52": "fiftyTwoWeekHigh", "min52": "fiftyTwoWeekLow", "opis": "longBusinessSummary"}
 BR = "https://www.biznesradar.pl/"
-WIG_START = Path(__file__).with_name("wig_start.json")   # skład i 5 lat notowań WIG na start; z BiznesRadar tylko nowe sesje (serwis odcina, gdy pobiera się dużo stron)
-SKLAD_RE = r'href="/notowania/[^"]+" title="([^"]*)">\s*([A-Z0-9]{2,6}) \('
+WIG_START = Path(__file__).with_name("wig_start.json")   # składy indeksów i 5 lat notowań WIG na start; z BiznesRadar tylko nowe sesje (serwis odcina, gdy pobiera się dużo stron)
+INDEKSY_GPW = {"WIG20": 20, "mWIG40": 40, "sWIG80": 80}
+SKLAD_RE = r'href="/notowania/[^"]+" title="([^"]*)">\s*([A-Z0-9]{2,6})(?: \(|\s*</a>)'   # „ALE (ALLEGRO)” albo samo „LPP”
 GIELDY_USA = {"NMS", "NYQ", "NGM", "NCM", "ASE", "PCX", "BTS"}
 
 
@@ -72,18 +73,20 @@ def _start():
     return json.loads(WIG_START.read_text(encoding="utf-8"))
 
 
-def sklad_wig(get=None, log=print, postep=None):
-    """Wszystkie spółki z indeksu WIG -> [{t, n, s, mc}] (tickery Yahoo, np. ALE.WA). Gdy BiznesRadar nie odpowiada: skład dołączony do programu."""
+def sklad_gpw(get=None, log=print, postep=None):
+    """Spółki z WIG20 + mWIG40 + sWIG80 -> [{t, n, s, mc}] (tickery Yahoo, np. ALE.WA). Gdy BiznesRadar nie odpowiada: skład dołączony do programu."""
+    w = {}
     try:
-        w = {t: html.unescape(n) for n, t in re.findall(SKLAD_RE, _br("gielda/indeks:WIG", get))}
+        for ind, ile in INDEKSY_GPW.items():
+            x = {t: html.unescape(n) for n, t in re.findall(SKLAD_RE, _br(f"gielda/indeks:{ind}", get)) if t != ind.upper()}
+            if not 0.75 * ile <= len(x) <= 1.1 * ile:
+                raise ValueError(f"{ind}: {len(x)} spółek")
+            w |= x
+        log(f"GPW: {len(w)} spółek")
     except Exception:
-        w = {}
-    if 200 <= len(w) <= 500:
-        log(f"WIG: {len(w)} spółek")
-    else:
         z = _start()
         w = z["sklad"]
-        log(f"BiznesRadar nie odpowiada, skład WIG z {z['data']}")
+        log(f"BiznesRadar nie odpowiada, skład indeksów z {z['data']}")
     if postep:
         postep(1)
     return [{"t": f"{t}.WA", "n": n, "s": None, "mc": None} for t, n in w.items()]
@@ -150,9 +153,9 @@ def wiersz(b, s, indeks):
 
 
 def lista(moje=(), log=print, postep=None, kand=None, tyg=None, today=None, wig=None):
-    """Cały skan -> {data, tydzien, rows, udzial, rynek}. `moje` = [{t, n, …}] trzymane spółki spoza skanu (też dostają wiersz). `wig` = tygodnie WIG: wtedy lista GPW (cały WIG), inaczej USA."""
+    """Cały skan -> {data, tydzien, rows, udzial, rynek}. `moje` = [{t, n, …}] trzymane spółki spoza skanu (też dostają wiersz). `wig` = tygodnie WIG: wtedy lista GPW (WIG20 + mWIG40 + sWIG80, rynek = cały WIG), inaczej USA."""
     p = postep or (lambda x: None)
-    k = (kand or (sklad_wig if wig else kandydaci))(log=log, postep=lambda x: p(0.35 * x))
+    k = (kand or (sklad_gpw if wig else kandydaci))(log=log, postep=lambda x: p(0.35 * x))
     sa = {x["t"] for x in k}
     k += [m for m in moje if m["t"] not in sa]
     px = (tyg or tygodnie)(([] if wig else ["SPY"]) + [x["t"] for x in k], log=log, postep=lambda x: p(0.35 + 0.6 * x))

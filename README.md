@@ -1,10 +1,10 @@
 # Momentum
 
-Prosty program na Windows: 10 spółek z USA i 10 z GPW (cały WIG) o najbardziej stromej linii regresji z 30 tygodni, karta każdej spółki i miejsce na analizę AI.
+Prosty program na Windows: 10 spółek z USA i 10 z GPW (WIG20 + mWIG40 + sWIG80) o najbardziej stromej linii regresji z 30 tygodni, karta każdej spółki i miejsce na analizę AI.
 
 ## Jak używać
 
-1. Wybierz rynek (**USA** albo **GPW**) i kliknij **Pobierz listę**. USA: program bierze 120 najmocniejszych spółek z Finviz (od 10 mld USD, beta poniżej 2), pobiera kursy z Yahoo Finance i sam liczy linię oraz betę do S&P 500. GPW: wszystkie spółki z indeksu WIG (skład i notowania WIG z BiznesRadar, kursy spółek z Yahoo), bez progu wielkości, beta do WIG; spółki z małym obrotem (poniżej 0,5 mln zł tygodniowo) są oznaczone.
+1. Wybierz rynek (**USA** albo **GPW**) i kliknij **Pobierz listę**. USA: program bierze 120 najmocniejszych spółek z Finviz (od 10 mld USD, beta poniżej 2), pobiera kursy z Yahoo Finance i sam liczy linię oraz betę do S&P 500. GPW: spółki z WIG20, mWIG40 i sWIG80, a rynkiem do porównania jest cały WIG, tak jak SPY dla USA (składy i notowania WIG z BiznesRadar, kursy spółek z Yahoo), bez progu wielkości, beta do WIG; spółki z małym obrotem (poniżej 0,5 mln zł tygodniowo) są oznaczone.
 2. **Kliknij spółkę** albo wpisz ticker lub nazwę w polu u góry (np. `PANW`, `ALE.WA`). Karta otwiera się w nowej zakładce: słupki tygodniowe z linią na tle QQQ i SPY, a dla GPW na tle WIG (zmiana w procentach, 1 rok / 2 lata / 5 lat), dane o spółce i wyniki roczne.
 3. **Analiza AI**: skopiuj prompt, wklej go do dowolnego modelu, a odpowiedź wklej z powrotem. Ocena dalszego wzrostu (1–5) pojawi się na karcie i na liście; możesz też ustawić własną.
 4. **Mam tę spółkę**: zaznacz na karcie, a lista powie, czy trzymać, czy sprzedać. Gdy wpiszesz też liczbę akcji wszystkich swoich spółek z danego rynku, program powie, która pozycja za bardzo urosła i ile akcji sprzedać.

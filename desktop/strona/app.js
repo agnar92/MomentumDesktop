@@ -102,13 +102,15 @@
         d.querySelectorAll("[data-t], [data-linia]").forEach((e) => { e.removeAttribute("data-t"); e.removeAttribute("data-linia"); });
         return d;
     }
+    let nrTel = 0;
     function kartaStat(k) {
         const st = zakres, s30 = l30, czesc = (z) => { zakres = z; return doStatycznej(wykresy(k)); };
         l30 = false; WY.waski = true;
         let h = "";
         try {
-            const a = czesc(30); h += a.innerHTML;
-            if (k.linie.some((l) => l.w === 260)) { const b = czesc(260); h += `<section><h2>Ostatnie 5 lat</h2>${b.querySelector(".liczby").outerHTML}${b.querySelector("svg.wyk").outerHTML}${b.querySelector(".legenda").outerHTML}</section>`; }
+            // przełącznik zakresów bez skryptów: ukryte pola wyboru + CSS (.zak)
+            const zk = k.linie.map((l) => l.w), nr = ++nrTel, cz = zk.map((z) => { const e = [...czesc(z).firstElementChild.children].slice(1), g = e.findIndex((x) => x.tagName === "H3" && x.textContent.startsWith("Czy rośnie")); return [e.slice(0, g), e.slice(g)].map((x) => x.map((y) => y.outerHTML).join("")); });
+            h += zk.length ? `<section><h2>Kurs i linia regresji</h2><div class="zak">${zk.map((z, i) => `<input type="radio" name="z${nr}" id="z${nr}_${z}"${i ? "" : " checked"}>`).join("")}<div class="prz">${zk.map((z) => `<label for="z${nr}_${z}">${z === 30 ? "30 tyg." : NAZWA_Z[z]}</label>`).join("")}</div>${cz.map((c) => `<div class="w">${c[0]}</div>`).join("")}</div>${cz[0][1]}</section>` : czesc(30).innerHTML;
         } finally { zakres = st; l30 = s30; WY.waski = false; }
         const i = doStatycznej(podsumowanie(k) + wskazniki(k) + informacje(k)), w = k.wpis;
         const an = doStatycznej(ai(k)); an.querySelectorAll("section > details, section > .liczby, section > h3, section > h2").forEach((e) => e.remove());
@@ -141,6 +143,8 @@
 main { padding: 12px; max-width: 760px; } details.tel { background: var(--karta); border: 1px solid var(--linia); border-radius: 12px; margin: 0 0 8px; } details.tel > summary { list-style: none; padding: 11px 14px; font-size: 16px; -webkit-tap-highlight-color: transparent; } details.tel > summary::-webkit-details-marker { display: none; }
 details.tel > summary small { display: block; color: var(--tekst2); margin: 2px 0; } details.tel > summary small.plus { color: var(--dobry); } details.tel > summary small.minus { color: var(--zly); } .wroc { display: none; } .wt { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: center; } .tyt { margin: 22px 0 4px; font-size: 20px; }
 details.tel[open] { position: fixed; inset: 0; z-index: 9; margin: 0; border: 0; border-radius: 0; background: var(--tlo); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; } details.tel[open] > summary { position: sticky; top: 0; z-index: 2; background: var(--karta); border-bottom: 1px solid var(--linia); padding-top: max(11px, env(safe-area-inset-top)); } details.tel[open] .wroc { display: block; color: var(--akcent); font-weight: 600; margin-bottom: 4px; }
+.zak > input { position: absolute; opacity: 0; pointer-events: none; } .prz { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin: 8px 0; } .prz label { text-align: center; padding: 9px 2px; font-size: 14px; border: 1px solid var(--linia); border-radius: 8px; } .zak > .w { display: none; }
+${[1, 2, 3, 4].map((i) => `.zak > input:nth-of-type(${i}):checked ~ .w:nth-of-type(${i + 1}) { display: block; } .zak > input:nth-of-type(${i}):checked ~ .prz label:nth-of-type(${i}) { background: var(--akcent); border-color: var(--akcent); color: var(--karta); font-weight: 600; }`).join("\n")}
 .ekran th, .ekran td { padding: 6px 4px; font-size: 13px; } .ekran { padding: 12px 12px 40px; max-width: 760px; margin: 0 auto; } .strz { display: inline-flex; }</style></head><body><main><section><h1>Mój portfel</h1><p class="mut male">Stan z ${esc(kiedy)}</p>${pf.rows.length ? gora : "<p>Portfel jest pusty.</p>"}</section>${poz}${lis}<p class="mut male">Informacja, nie porada inwestycyjna.</p></main></body></html>` };
     }
     async function eksport(co) {

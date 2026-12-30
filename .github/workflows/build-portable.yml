@@ -34,6 +34,7 @@ jobs:
             --collect-data certifi --copy-metadata yfinance --collect-all webview \
             --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython --exclude-module pytest \
             --add-data "desktop/strona;desktop/strona" \
+            --add-data "desktop/wig_start.json;desktop" \
             momentum_main.py
       - name: Selftest zbudowanego pliku
         run: dist/Momentum.exe --selftest

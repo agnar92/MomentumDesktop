@@ -7,7 +7,7 @@ import urllib.request
 
 import pytest
 
-from desktop import analiza, app, dane
+from desktop import analiza, app, dane, poczta
 from desktop import regresja as R
 from desktop.finviz import parse_karta
 from desktop.store import Store
@@ -195,6 +195,11 @@ def test_lista_gpw():
 ODP = {"ticker": "T0", "model": "Test", "ocena_wzrostu": 4, "pewnosc": "srednia", "podsumowanie": "OK", "dlaczego_rosnie": [{"tekst": "Popyt", "zrodlo": "[x](https://a.pl/b)"}], "ryzyka": ["Drogo"], "daty": [{"data": "2027-02-01", "tekst": "Raport"}]}
 
 
+def test_odczytaj_nowe_pola():
+    a = analiza.odczytaj(json.dumps({**ODP, "czy_ma_sens": "Niepewne", "sentyment": "psuje się", "sentyment_opis": "Obniżki", "szansa_wzrostu": "większa | typowa | mniejsza"}), "x")
+    assert (a["sens"], a["sentyment"], a["sentyment_opis"], a["szansa"]) == ("niepewne", "psuje się", "Obniżki", "")
+
+
 def test_odczytaj():
     a = analiza.odczytaj("Oto: ```json\n" + json.dumps(ODP)[:-1] + ",}\n```", "2026-12-29")
     assert (a["ocena"], a["model"], a["powody"][0]["zrodlo"], a["ryzyka"][0]["tekst"], a["daty"][0]["data"]) == (4, "Test", "https://a.pl/b", "Drogo", "2027-02-01")
@@ -258,6 +263,7 @@ def test_api(api):
     assert k["miejsce"]["m"] == 1 and {len(v) for q, v in k["kurs"].items() if q != "indeksy"} == {200}
     ind = k["kurs"]["indeksy"]
     assert ind["QQQ"][0] == 100 and ind["QQQ"][-1] is None and ind["SPY"][-1] == 100 + 199 % 13
+    assert "2 lata" in k["prompt"] and "wynik wobec S&P 500" in k["prompt"] and "sentyment" in k["prompt"] and k["rozrzut"]["zle"] == -25
     assert "ocena_wzrostu" in k["prompt"] and "Firma" in k["prompt"] and "None" not in k["prompt"]
     api.zapisz({"t": "T0", "mam": True, "nazwa": "Firma"})
     api.zapisz({"t": "T45", "mam": True})                           # poza pierwszą 30 = własna, więc lista jej nie wypomina
@@ -317,6 +323,19 @@ def test_linie_i_ocena():
     assert R.ocena_linii(sp, plaski, "SPY")["co"] == "slabo" and R.ocena_linii(sp, plaski, "SPY", True)["co"] == "uwaga" and R.ocena_linii([], plaski, "SPY")["co"] == "brak"
 
 
+def test_rozrzut_zgoda_sygnaly():
+    c = [100 * (1.1 if i % 2 else 1) for i in range(60)]
+    assert R.rozrzut(c, "X")["spadek"] == 34 and R.rozrzut(c, "X.WA")["spadek"] == 41 and R.rozrzut(c, "X", True)["spadek"] == 9
+    assert R.rozrzut([100 + i / 10 for i in range(60)], "X")["zle"] == -25 and R.rozrzut(c[:50], "X") is None
+    a, b = seria(100, 0.02), seria(100, 0.01)
+    assert R.sila(a, b, 30) == pytest.approx((1.02 / 1.01) ** 29 - 1) and R.sila(a, None, 30) is None
+    g, d = R.linie(a["c"]), R.linie(seria(100, -0.01)["c"])
+    assert [R.zgoda_prognoz(x, {"zysk1": z})["co"] for x, z in ((g, 1.5), (g, 0.1), (g, -0.1), (d, 0.1), (d, -0.1))] == ["tak", "wyprzedza", "nie", "nie", "tak"]
+    assert R.zgoda_prognoz(g, None) is None and R.zgoda_prognoz(g, {"rew": 1}) is None
+    s = R.sygnaly(g, -0.1, "SPY", {"zysk1": 0.2, "rew": -0.01})
+    assert [x[1] for x in s] == [True, True, True, True, False, True, False]   # trzy linie, kanał, siła, dwie prognozy
+
+
 def test_portfel(api):
     assert api.portfel()["rows"] == []
     assert api.dodaj_pozycje({"t": "t50", "szt": 10, "koszt": 50}) == {"t": "T50", "nazwa": "T50 Inc"}
@@ -362,6 +381,49 @@ def test_prognozy(monkeypatch):
     assert dane._prognozy(Y(), "X", {}) == {"przych0": 0.1, "przych1": 0.2, "zysk0": 0.3, "rew": pytest.approx(0.1), "n": 8, "zrodlo": "Yahoo"}
     monkeypatch.setattr(dane, "_z_finviz", lambda s: {"prognozy": {"zysk1": 0.2, "zrodlo": "Finviz"}})
     assert dane._prognozy(object(), "X")["zrodlo"] == "Finviz" and dane._prognozy(object(), "X.WA") is None
+
+
+def test_eksport_i_poczta(api, monkeypatch):
+    wys = []
+
+    class Smtp:
+        def __init__(self, h, p, **k):
+            self.h = h
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def starttls(self, context):
+            wys.append("tls")
+
+        def login(self, u, h):
+            if h != "abcd":
+                raise poczta.smtplib.SMTPAuthenticationError(535, b"x")
+
+        def send_message(self, m):
+            wys.append((self.h, m["To"], [x.get_filename() for x in m.iter_attachments()], next(m.iter_attachments()).get_content()))
+    monkeypatch.setattr(poczta.smtplib, "SMTP", Smtp)
+    h = "<!doctype html>ąę"
+    o = api.eksport({"html": h})
+    assert o["plik"].endswith(".html") and open(o["plik"], encoding="utf-8").read() == h and not wys
+    with pytest.raises(ValueError, match="ustawienia"):
+        api.eksport({"html": h, "wyslij": True})
+    for zle in ({"nadawca": "a", "do": "b@c.pl"}, {"nadawca": "a@nieznana.pl", "do": "b@c.pl"}):
+        with pytest.raises(ValueError):
+            api.zapisz_poczte(zle)
+    u = api.zapisz_poczte({"nadawca": "a@gmail.com", "do": "b@icloud.com", "haslo": "ab cd"})
+    assert u["haslo"] is True and "ab cd" not in (api.store.dir / "settings.json").read_text(encoding="utf-8")
+    assert api.eksport({"html": h, "wyslij": True})["wyslano"]
+    assert wys[0] == "tls" and wys[1][:2] == ("smtp.gmail.com", "b@icloud.com") and wys[1][2][0].startswith("Momentum-") and "ąę" in wys[1][3]
+    api.haslo = "złe"
+    with pytest.raises(ValueError, match="hasła do aplikacji"):
+        api.eksport({"html": h, "wyslij": True})
+    assert poczta.serwer("x@y.pl", "smtp.y.pl:465") == ("smtp.y.pl", 465)
+    with pytest.raises(ValueError):
+        api.eksport({"html": "<script>"})
 
 
 def test_serwer(api):

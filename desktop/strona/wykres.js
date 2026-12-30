@@ -8,6 +8,7 @@
     // na telefonie węższy układ współrzędnych, żeby tekst osi nie malał przy skalowaniu SVG do ekranu
     const szerokosc = (o) => {
         const w = o.szer || 560;
+        if (WY.waski) return Math.min(w, 400);   // plik na telefon
         return typeof root.matchMedia === "function" && root.matchMedia("(max-width: 760px)").matches ? Math.min(w, 400) : w;
     };
 

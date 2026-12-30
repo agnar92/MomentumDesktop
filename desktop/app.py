@@ -1,6 +1,7 @@
 """Lokalny serwer strony, okno programu i zapis danych (folder data/)."""
 import datetime as dt
 import json
+import os
 import re
 import secrets
 import sys
@@ -10,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import analiza, dane
+from . import analiza, dane, poczta
 from . import regresja as R
 from .store import read, write
 
@@ -43,6 +44,7 @@ class Api:
         self.lock, self.wig_lock = threading.RLock(), threading.Lock()
         self.zad = {"trwa": False, "rynek": "USA", "postep": 0.0, "log": "", "blad": ""}
         self.last_ping = time.time()
+        self.haslo = ""   # hasło poczty z tej sesji, gdy nie da się go bezpiecznie zapisać
 
     # ---------- odczyt ----------
     def _wpisy(self):
@@ -130,7 +132,10 @@ class Api:
         poz, _ = self._pozycje(rynek(t), self._wpisy(), ls.get("rows", []))
         ind = "WIG" if rynek(t) == "GPW" else "SPY"
         ls5, etf = R.linie(ty["c"]), i.get("typ") == "ETF"
-        k = {"t": t, "linie": ls5, "szansa": R.szansa(ls5, t, etf), "stan": R.ocena_linii(ls5, (z["indeksy"].get(ind) or {"c": []})["c"], ind, etf), "prognozy": z.get("prognozy"), "wsk": z.get("wsk"), "poz": poz.get(t), "maly_obrot": rynek(t) == "GPW" and (w["obrot"] or 0) < R.OBROT_MIN, "info": i, "lata": z["lata"], "kt": w["kt"], "bt": w["bt"], "r6": w["r6"], "z": ln and ln["z"], "s": ln and ln["s"], "nerw": w["nerw"], "cena": i.get("cena") or w["cena"], "stare": stare, "niepelne": bool(z.get("niepelne")),
+        idx = z["indeksy"].get(ind)
+        wobec = {w: R.sila(ty, idx, n) for w, n in ((30, 30), *((x["w"], x["n"]) for x in ls5 if x["w"] != 30))}
+        prog = z.get("prognozy")
+        k = {"t": t, "rynek": ind, "wobec": wobec, "sygnaly": R.sygnaly(ls5, wobec[30], ind, prog), "zgoda": R.zgoda_prognoz(ls5, prog), "rozrzut": R.rozrzut(ty["c"], t, etf), "linie": ls5, "szansa": R.szansa(ls5, t, etf), "stan": R.ocena_linii(ls5, (z["indeksy"].get(ind) or {"c": []})["c"], ind, etf), "prognozy": prog, "wsk": z.get("wsk"), "poz": poz.get(t), "maly_obrot": rynek(t) == "GPW" and (w["obrot"] or 0) < R.OBROT_MIN, "info": i, "lata": z["lata"], "kt": w["kt"], "bt": w["bt"], "r6": w["r6"], "z": ln and ln["z"], "s": ln and ln["s"], "nerw": w["nerw"], "cena": i.get("cena") or w["cena"], "stare": stare, "niepelne": bool(z.get("niepelne")),
              "pobrano": dt.datetime.fromtimestamp(z["czas"]).strftime("%Y-%m-%d %H:%M"), "miejsce": R.miejsce(rank, zl or w, wp["mam"]) if rank else None, "wpis": wp,
              "kurs": {"x": ty["d"], **{q: ty[q] for q in "ohlc" if q in ty}, "indeksy": {n: R.wyrownaj(ty["d"], v) for n, v in z["indeksy"].items()}}}
         k["prompt"] = analiza.prompt(k, dzis())
@@ -233,6 +238,51 @@ class Api:
         return {"rows": rows, "razem": razem, "zysk": sum(o.get("zysk_pln") or 0 for o in rows) if any(o.get("zysk_pln") is not None for o in rows) else None, "stare": stare,
                 "pobrano": dt.datetime.fromtimestamp(p["czas"]).strftime("%Y-%m-%d %H:%M") if p.get("czas") else None}
 
+    # ---------- plik na telefon ----------
+    def poczta(self):
+        u = self.store.settings.get("poczta", {})
+        return {"nadawca": u.get("nadawca", ""), "do": u.get("do", ""), "serwer": u.get("serwer", ""), "haslo": bool(self.haslo or poczta.odkryj(u.get("haslo", "")))}
+
+    def zapisz_poczte(self, b):
+        u = {k: str(b.get(k) or "").strip() for k in ("nadawca", "do", "serwer")}
+        if not all(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", u[k]) for k in ("nadawca", "do")):
+            raise ValueError("Podaj poprawne adresy e-mail.")
+        poczta.serwer(u["nadawca"], u["serwer"])
+        stare = self.store.settings.get("poczta", {})
+        if b.get("haslo"):
+            self.haslo = str(b["haslo"])
+            u["haslo"] = poczta.ukryj(self.haslo)
+        elif stare.get("nadawca") == u["nadawca"]:
+            u["haslo"] = stare.get("haslo", "")
+        else:
+            self.haslo = ""
+        self.store.settings["poczta"] = u
+        self.store.save_settings()
+        return self.poczta()
+
+    def eksport(self, b):
+        """Zapisuje gotową stronę w data/na-telefon/, a na życzenie wysyła ją pocztą."""
+        h = str(b.get("html") or "")
+        if not h.startswith("<!doctype html>"):
+            raise ValueError("Nie udało się przygotować strony.")
+        kat = self.store.dir / "na-telefon"
+        kat.mkdir(exist_ok=True)
+        p = kat / f"Momentum-{dzis()}.html"
+        p.write_text(h, encoding="utf-8")
+        if b.get("wyslij"):
+            u = self.store.settings.get("poczta", {})
+            haslo = self.haslo or poczta.odkryj(u.get("haslo", ""))
+            if not u.get("do") or not haslo:
+                raise ValueError("Najpierw uzupełnij ustawienia poczty (adresy i hasło do aplikacji).")
+            poczta.wyslij(u["nadawca"], haslo, u["do"], f"Momentum: przegląd z {dzis()}", "W załączniku jest przegląd portfela i list. Otwórz załącznik, żeby go zobaczyć.\n\nInformacja, nie porada inwestycyjna.", h.encode(), p.name, u.get("serwer", ""))
+        return {"plik": str(p), "wyslano": bool(b.get("wyslij"))}
+
+    def pokaz_folder(self):
+        kat = self.store.dir / "na-telefon"
+        if sys.platform == "win32" and kat.is_dir():
+            os.startfile(kat)
+        return {"folder": str(kat)}
+
     def dodaj_analize(self, b):
         a = analiza.odczytaj(b.get("tekst"), dzis())
 
@@ -296,7 +346,7 @@ def make_server(api, port=0, token=None, root=None):
             surowe = self.rfile.read(n) if n else b""
             f = {("GET", "stan"): lambda b: api.stan(q.get("rynek", "USA")), ("GET", "karta"): lambda b: api.karta(q.get("t", ""), q.get("odswiez") == "1"),
                  ("GET", "szukaj"): lambda b: api.zrodlo.szukaj(q.get("q", "")), ("POST", "pobierz"): lambda b: {"start": api.pobierz(b.get("rynek", "USA"))},
-                 ("GET", "portfel"): lambda b: api.portfel(q.get("odswiez") == "1"), ("POST", "portfel/dodaj"): api.dodaj_pozycje, ("POST", "zapisz"): api.zapisz, ("POST", "analiza"): api.dodaj_analize, ("POST", "analiza/usun"): api.usun_analize}.get((metoda, u.path[5:]))
+                 ("GET", "portfel"): lambda b: api.portfel(q.get("odswiez") == "1"), ("POST", "portfel/dodaj"): api.dodaj_pozycje, ("GET", "poczta"): lambda b: api.poczta(), ("POST", "poczta"): api.zapisz_poczte, ("POST", "eksport"): api.eksport, ("POST", "eksport/folder"): lambda b: api.pokaz_folder(), ("POST", "zapisz"): api.zapisz, ("POST", "analiza"): api.dodaj_analize, ("POST", "analiza/usun"): api.usun_analize}.get((metoda, u.path[5:]))
             if not f:
                 return self._send(404, {"error": "nie ma takiej akcji"})
             try:

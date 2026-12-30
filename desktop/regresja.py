@@ -114,6 +114,25 @@ def sygnaly(ls, wobec, nazwa, prog):
     return o
 
 
+def rownosc(ls):
+    """Lista „na lata” (etap 238): stromość linii z 5 lat ÷ odchylenia od niej, gdy rosną wszystkie cztery linie; inaczej None."""
+    if len(ls) < len(ZAKRESY) or any(x["kat"] <= 0 for x in ls):
+        return None
+    return math.log(1 + ls[-1]["kat"]) / max(ls[-1]["s"], 0.01)
+
+
+def ranking_lata(wiersze):
+    return sorted((w for w in wiersze if w.get("rown") is not None and w.get("bt") is not None and w["bt"] < BETA_MAX), key=lambda w: -w["rown"])
+
+
+def ocena_lata(ls):
+    """Spółka trzymana na lata: sprzedaj dopiero, gdy opada linia z 2 lat; miejsce na liście nie ma znaczenia."""
+    dwa = next((x for x in ls if x["w"] == 104), None)
+    if not dwa:
+        return {"co": "brak", "opis": "za krótka historia na linię z 2 lat"}
+    return {"co": "dobrze", "opis": "linia z 2 lat rośnie"} if dwa["kat"] > 0 else {"co": "slabo", "opis": "linia z 2 lat opada: sprzedaj"}
+
+
 def ocena_linii(ls, indeks, nazwa, etf=False):
     """Własna spółka albo ETF, bez miejsca na liście: {co: dobrze / uwaga / slabo, opis}. W teście (etap 235) spółki z opadającą linią albo wolniejsze od indeksu wypadały potem słabiej; ETF-ów nie testowano."""
     if not ls or ls[0]["w"] != TYG:

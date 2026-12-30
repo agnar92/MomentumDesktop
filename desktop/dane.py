@@ -39,26 +39,29 @@ def symbol(t):
     return b if k == "US" else b + ".WA" if k == "PL" else f"{b}-{k}" if k in ("A", "B") else s
 
 
-def kandydaci(get=None, pauza=0.7, log=print, postep=None, ile=SKAN):
-    """Pierwsze `ile` spółek skanu Finviz -> [{t, n, s, mc}]. Finviz po cichu ignoruje nieznany filtr, stąd kontrola liczby spółek i kapitalizacji."""
+def kandydaci(get=None, pauza=0.7, log=print, postep=None, ile=SKAN, filtr=FILTR):
+    """Pierwsze `ile` (None = wszystkie) spółek skanu Finviz -> [{t, n, s, mc}]. Finviz po cichu ignoruje nieznany filtr, stąd kontrola liczby spółek i kapitalizacji."""
     import requests
     get = get or requests.get
     out = {}
-    for od in range(1, ile + 1, PAGE):
-        r = get(URL, params={**FILTR, "r": od}, headers=HEADERS, timeout=30)
+    od = 1
+    while od <= (ile or 1500):
+        r = get(URL, params={**filtr, "r": od}, headers=HEADERS, timeout=30)
         r.raise_for_status()
         w, razem = parse_page(r.text)
         if razem is None or not w:
             raise ValueError("Finviz nie zwrócił listy (blokada albo zmieniony układ strony). Spróbuj za kilka minut.")
         if not 300 <= razem <= 1500 or any((x.get("market_cap") or 1e10) < 9.5e9 for x in w):
             raise ValueError(f"Finviz: filtry nie zadziałały ({razem} spółek) — zmieniony układ strony.")
+        ile = ile or razem
         for x in w:
             t = x["ticker"].replace(".", "-")
             out[t] = {"t": t, "n": x.get("company") or t, "s": x.get("sector"), "mc": x.get("market_cap")}
         log(f"Finviz: {len(out)} spółek")
         if postep:
             postep(len(out) / ile)
-        if od + PAGE <= ile:
+        od += PAGE
+        if od <= ile:
             time.sleep(pauza)
     return list(out.values())
 
@@ -177,6 +180,32 @@ def lista(moje=(), log=print, postep=None, kand=None, tyg=None, today=None, wig=
         raise ValueError("Za mało spółek z pełnymi danymi, listy nie zapisuję.")
     return {"data": (today or dt.date.today()).isoformat(), "tydzien": ost, "rows": rows,
             "udzial": R.udzial([px[x["t"]] for x in top]), "rynek": R.rynek(indeks)}
+
+
+def lista_lata(moje=(), log=print, postep=None, kand=None, tyg=None, today=None):
+    """Lista „na lata”: wszystkie spółki z USA od 10 mld USD, kolejność wg równości wzrostu z 5 lat -> {data, tydzien, ile, spelnia, rows (60 pierwszych i `moje`), rynek}."""
+    p = postep or (lambda x: None)
+    k = kand(log=log) if kand else kandydaci(log=log, postep=lambda x: p(0.3 * min(x, 1)), ile=None, filtr={**FILTR, "o": "-marketcap"})
+    n = len(k)
+    k += [m for m in moje if m["t"] not in {x["t"] for x in k}]
+    px = (tyg or tygodnie)(["SPY"] + [x["t"] for x in k], log=log, postep=lambda x: p(0.3 + 0.65 * x))
+    spy = px.get("SPY")
+    if not spy or len(px) < 0.8 * len(k):
+        raise ValueError(f"Yahoo zwróciło kursy tylko {len(px)} z {len(k)} spółek. Spróbuj ponownie za kilka minut.")
+    ost, rows = spy["d"][-1], []
+    for x in k:
+        s = px.get(x["t"])
+        if not s or s["d"][-1] != ost:
+            continue
+        ls = R.linie(s["c"])
+        c = s["c"][-ls[-1]["n"]:] if ls else []
+        rows.append({**x, "linie": [{"w": a["w"], "kat": a["kat"]} for a in ls], "rown": R.rownosc(ls), "odch": ls[-1]["s"] if ls else None, "cena": s["c"][-1], "bt": R.beta(s, spy),
+                     "mini": {"c": c[::-5][::-1], "l": [ls[-1]["v0"], ls[-1]["v1"]]} if ls else None})
+    rank = R.ranking_lata(rows)
+    if len(rank) < R.TRZYMAJ:
+        raise ValueError("Za mało spółek z pełnymi danymi, listy nie zapisuję.")
+    zost = {x["t"] for x in rank[:60]} | {m["t"] for m in moje}
+    return {"data": (today or dt.date.today()).isoformat(), "tydzien": ost, "ile": n, "spelnia": len(rank), "rows": [x for x in rows if x["t"] in zost], "rynek": R.rynek(spy)}
 
 
 def _info(y):

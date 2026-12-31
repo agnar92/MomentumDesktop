@@ -13,6 +13,9 @@ from . import regresja as R
 from .finviz import HEADERS, PAGE, URL, parse_karta, parse_page
 
 FILTR = {"v": "111", "f": "cap_largeover,ta_beta_u2", "o": "-perf26w"}   # ≥ 10 mld USD, beta < 2, od największego wzrostu z pół roku
+FILTR_LATA = {"v": "111", "f": "cap_largeover,geo_usa", "o": "-marketcap"}   # „na lata”: największe spółki z USA, bez warunku na betę
+SPOZA_USA = ("SHOP", "ACN", "ETN", "MDT", "CB", "MELI", "TT", "CRH", "AON", "JCI", "TEL", "NXPI", "WCN", "GRMN", "ACGL", "LIN", "STX")   # siedziba poza USA, notowane głównie w USA (ADR-ów test nie obejmował)
+DRUGA_KLASA = {"GOOG", "BRK-A"}   # zostaje GOOGL i BRK-B
 SKAN = 120            # tyle pierwszych spółek: w teście 2012–2026 mieściła się w nich cała pierwsza 10 i prawie cała pierwsza 30 wg linii
 INFO = {"nazwa": "longName", "sektor": "sector", "branza": "industry", "kraj": "country", "www": "website", "waluta": "currency", "typ": "quoteType", "gielda": "exchange",
         "cena": "currentPrice", "mc": "marketCap", "pe": "trailingPE", "fpe": "forwardPE", "ps": "priceToSalesTrailing12Months", "marza_brutto": "grossMargins",
@@ -182,30 +185,64 @@ def lista(moje=(), log=print, postep=None, kand=None, tyg=None, today=None, wig=
             "udzial": R.udzial([px[x["t"]] for x in top]), "rynek": R.rynek(indeks)}
 
 
-def lista_lata(moje=(), log=print, postep=None, kand=None, tyg=None, today=None):
-    """Lista „na lata”: wszystkie spółki z USA od 10 mld USD, kolejność wg równości wzrostu z 5 lat -> {data, tydzien, ile, spelnia, rows (60 pierwszych i `moje`), rynek}."""
+def miesiace(tickery, log=print, postep=None, today=None):
+    """{ticker: {od: "RRRR-MM", c: [...]}} — miesięczne zamknięcia od debiutu, tylko pełne miesiące, z dywidendami i splitami."""
+    ten, out = (today or dt.date.today()).strftime("%Y-%m"), {}
+    for i in range(0, len(tickery), 60):
+        cz = tickery[i:i + 60]
+        d = _yf().download(cz, period="max", interval="1mo", auto_adjust=True, progress=False, group_by="column", threads=True)["Close"]
+        for t in cz:
+            v = {x.strftime("%Y-%m"): float(p) for x, p in d[t].dropna().items() if p > 0 and x.strftime("%Y-%m") < ten} if t in d else {}
+            if v:
+                out[t] = _miesieczna(v)
+        log(f"Historia: {min(i + 60, len(tickery))}/{len(tickery)}")
+        if postep:
+            postep(min(i + 60, len(tickery)) / len(tickery))
+    return out
+
+
+def _miesieczna(v):
+    m, k = (int(x[:4]) * 12 + int(x[5:]) - 1 for x in (min(v), max(v)))
+    return {"od": min(v), "c": [float(f"{v[q]:.5g}") if q in v else None for q in (f"{i // 12}-{i % 12 + 1:02d}" for i in range(m, k + 1))]}
+
+
+def _koniec(h):
+    m = int(h["od"][:4]) * 12 + int(h["od"][5:]) + len(h["c"]) - 2
+    return f"{m // 12}-{m % 12 + 1:02d}"
+
+
+def najwieksze(log=print, postep=None, get=None):
+    """100 największych spółek z USA z Finviz + te z siedzibą poza USA, które są notowane głównie w USA."""
+    import requests
+    k = kandydaci(get=get, log=log, postep=postep, ile=R.PULA_LATA + 20, filtr=FILTR_LATA)
+    r = (get or requests.get)(URL, params={"v": "111", "t": ",".join(SPOZA_USA)}, headers=HEADERS, timeout=30)
+    r.raise_for_status()
+    k += [{"t": x["ticker"].replace(".", "-"), "n": x.get("company") or x["ticker"], "s": x.get("sector"), "mc": x.get("market_cap")} for x in parse_page(r.text)[0]]
+    k = {x["t"]: x for x in k if x["t"] not in DRUGA_KLASA}
+    return sorted(k.values(), key=lambda x: -(x["mc"] or 0))[:R.PULA_LATA]
+
+
+def lista_lata(moje=(), log=print, postep=None, kand=None, mies=None, today=None):
+    """Lista „na lata” -> {data, mies, ile, spelnia, rows (30 pierwszych i `moje`)}: 100 największych spółek z USA, wzrost z całej historii bez najlepszego roku × równość (R²)."""
     p = postep or (lambda x: None)
-    k = kand(log=log) if kand else kandydaci(log=log, postep=lambda x: p(0.3 * min(x, 1)), ile=None, filtr={**FILTR, "o": "-marketcap"})
-    n = len(k)
-    k += [m for m in moje if m["t"] not in {x["t"] for x in k}]
-    px = (tyg or tygodnie)(["SPY"] + [x["t"] for x in k], log=log, postep=lambda x: p(0.3 + 0.65 * x))
-    spy = px.get("SPY")
-    if not spy or len(px) < 0.8 * len(k):
-        raise ValueError(f"Yahoo zwróciło kursy tylko {len(px)} z {len(k)} spółek. Spróbuj ponownie za kilka minut.")
-    ost, rows = spy["d"][-1], []
+    k = (kand or najwieksze)(log=log, postep=lambda x: p(0.4 * min(x, 1)))
+    pula = {x["t"] for x in k}
+    k = k + [m for m in moje if m["t"] not in pula]
+    h = (mies or miesiace)([x["t"] for x in k], log=log, postep=lambda x: p(0.4 + 0.55 * x))
+    if len(pula & set(h)) < 0.9 * len(pula):
+        raise ValueError(f"Yahoo zwróciło historię tylko {len(pula & set(h))} z {len(pula)} spółek. Spróbuj ponownie za kilka minut.")
+    ost, rows = max(_koniec(x) for x in h.values()), []
     for x in k:
-        s = px.get(x["t"])
-        if not s or s["d"][-1] != ost:
-            continue
-        ls = R.linie(s["c"])
-        c = s["c"][-ls[-1]["n"]:] if ls else []
-        rows.append({**x, "linie": [{"w": a["w"], "kat": a["kat"]} for a in ls], "rown": R.rownosc(ls), "odch": ls[-1]["s"] if ls else None, "cena": s["c"][-1], "bt": R.beta(s, spy),
-                     "mini": {"c": c[::-5][::-1], "l": [ls[-1]["v0"], ls[-1]["v1"]]} if ls else None})
+        s = h.get(x["t"])
+        o = R.dlugi(s["c"]) if s and _koniec(s) == ost else None
+        if o:
+            c = [v for v in s["c"] if v]
+            rows.append({**x, **o, "pkt": o["pkt"] if x["t"] in pula else None, "mini": {"c": c[::-max(1, len(c) // 60)][::-1], "l": [o["v0"], o["v1"]]}})
     rank = R.ranking_lata(rows)
     if len(rank) < R.TRZYMAJ:
         raise ValueError("Za mało spółek z pełnymi danymi, listy nie zapisuję.")
-    zost = {x["t"] for x in rank[:60]} | {m["t"] for m in moje}
-    return {"data": (today or dt.date.today()).isoformat(), "tydzien": ost, "ile": n, "spelnia": len(rank), "rows": [x for x in rows if x["t"] in zost], "rynek": R.rynek(spy)}
+    zost = {x["t"] for x in rank[:R.TRZYMAJ]} | {m["t"] for m in moje}
+    return {"data": (today or dt.date.today()).isoformat(), "mies": ost, "ile": len(pula), "spelnia": len(rank), "rows": [x for x in rows if x["t"] in zost]}
 
 
 def _info(y):
@@ -354,6 +391,10 @@ def spolka(t, wig):
     if s not in px:
         raise ValueError(f"Yahoo nie zna spółki „{s}” albo nie ma jej notowań.")
     y = yf.Ticker(s)
+    try:
+        dluga = miesiace([s], log=lambda m: None).get(s)
+    except Exception:   # bez historii miesięcznej karta działa, brakuje tylko zakresu „cała historia”
+        dluga = None
     i = _info(y)
     info = {k: i.get(v) for k, v in INFO.items()}
     if not info["typ"] or not info["nazwa"] or not info["waluta"]:   # Yahoo odmówiło informacji: podstawowe dane są też przy kursach
@@ -394,7 +435,7 @@ def spolka(t, wig):
                 lata.append([kol.strftime("%Y-%m"), p, z if z == z else None])
     except Exception:
         pass
-    return {"t": s, "info": info, "lata": lata[::-1], "tyg": px[s], "indeksy": {"WIG": wig()} if s.endswith(".WA") else {"SPY": px.get("SPY"), "QQQ": px.get("QQQ")}, "niepelne": niepelne, "prognozy": None if etf else _prognozy(y, s, fv), "wsk": None if etf else fv.get("wsk") or _wskazniki(y, peg=i.get("trailingPegRatio"))}
+    return {"t": s, "info": info, "lata": lata[::-1], "tyg": px[s], "mies": dluga, "indeksy": {"WIG": wig()} if s.endswith(".WA") else {"SPY": px.get("SPY"), "QQQ": px.get("QQQ")}, "niepelne": niepelne, "prognozy": None if etf else _prognozy(y, s, fv), "wsk": None if etf else fv.get("wsk") or _wskazniki(y, peg=i.get("trailingPegRatio"))}
 
 
 def szukaj(q):

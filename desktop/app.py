@@ -30,7 +30,7 @@ def rynek(t):
 
 
 LISTY = {"USA": "lista", "GPW": "lista_gpw"}   # plik ostatniego skanu
-LATA = "lista_lata"                            # lista „na lata” (100 największych z USA, w swoim kanale ponad 70 % czasu z 10 lat)
+LATA = "lista_lata"                            # lista „na lata” (100 największych z USA, w swoim kanale ponad 80 % czasu z 10 lat)
 
 
 def dzis():

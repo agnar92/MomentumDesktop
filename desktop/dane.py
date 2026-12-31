@@ -223,7 +223,7 @@ def najwieksze(log=print, postep=None, get=None):
 
 
 def lista_lata(moje=(), log=print, postep=None, kand=None, mies=None, today=None):
-    """Lista „na lata” -> {data, mies, ile, spelnia, rows (30 pierwszych i `moje`)}: 100 największych spółek z USA, w kanale prostej z 10 lat ponad 70 % czasu, punkty = ile prosta rośnie na rok × udział czasu w kanale."""
+    """Lista „na lata” -> {data, mies, ile, spelnia, rows (30 pierwszych i `moje`)}: 100 największych spółek z USA, w kanale prostej z 10 lat ponad 80 % czasu, punkty = ile prosta rośnie na rok × udział czasu w kanale."""
     p = postep or (lambda x: None)
     k = (kand or najwieksze)(log=log, postep=lambda x: p(0.4 * min(x, 1)))
     pula = {x["t"] for x in k}

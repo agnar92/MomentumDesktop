@@ -19,8 +19,8 @@ ROZRZUT = {"USA": ((0.025, -25, 8, 40, 23), (0.035, -25, 8, 41, 25), (0.045, -29
            "GPW": ((0.035, -27, 6, 56, 27), (0.045, -33, 8, 64, 33), (0.06, -37, 10, 88, 37), (9, -38, 18, 137, 41)),
            "ETF": ((9, -13, 10, 28, 9),)}
 # lista „na lata” (zasada użytkownika, research etapy 255–258, ten sam rachunek co momentum/na_lata.py na stronie): 100 największych spółek z USA, prosta z 10 lat,
-# kanał = prosta ± 2 × odchylenie standardowe samej prostej z 36 miesięcy, w kanale ponad 70 % czasu i dziś; punkty = ile prosta rośnie na rok × udział czasu w kanale
-PULA_LATA, OKNO, MIN_MIES, KANAL, KANAL_MIES, CZAS = 100, 120, 36, 2.0, 36, 0.7
+# kanał = prosta ± 2 × odchylenie standardowe samej prostej z 36 miesięcy, w kanale ponad 80 % czasu i dziś; punkty = ile prosta rośnie na rok × udział czasu w kanale
+PULA_LATA, OKNO, MIN_MIES, KANAL, KANAL_MIES, CZAS = 100, 120, 36, 2.0, 36, 0.8
 OBROT_MIN = 5e5       # GPW: mniejszy obrót tygodniowy (mediana z pół roku, zł) = ostrzeżenie
 
 

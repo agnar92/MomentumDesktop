@@ -104,13 +104,14 @@ def test_ocena_i_ranking():
     assert o["n"] == 259 and o["ok"] == 1 and o["czas"] == 1 and o["rok"] == pytest.approx(1.01 ** (365.25 / 7) - 1)
     assert o["kanal"] == pytest.approx(2 * statistics.pstdev([math.log(1.01) * i for i in range(o["km"])])) and R.tydzien(c, 104)["km"] == 31      # odchylenie samej prostej z 30 % zakresu
     assert R.tydzien(c[:100], 260) is None and R.powod(R.tydzien(c[::-1], 30)) == "prosta opada"
-    m = R.miesiac([None] + [10 * 1.02 ** i for i in range(80)])
+    m = R.miesiac([None] + [10 * 1.02 ** i for i in range(121)])
     assert m["od"] == 1 and m["rok"] == pytest.approx(1.02 ** 12 - 1) and m["kanal"] == pytest.approx(2 * statistics.pstdev([math.log(1.02) * i for i in range(36)]))
-    skacze = R.miesiac([10 * 1.02 ** i * (1.6 if i % 2 else 1 / 1.6) for i in range(80)])
+    skacze = R.miesiac([10 * 1.02 ** i * (1.6 if i % 2 else 1 / 1.6) for i in range(121)])
     assert skacze["kanal"] == pytest.approx(m["kanal"], rel=0.05) and not skacze["ok"] and "w kanale tylko" in R.powod(skacze)      # skoki nie poszerzają kanału
     stara = [100.0] * 200 + [100 * 1.02 ** i for i in range(121)]
     assert R.miesiac(stara)["od"] == 200 and R.miesiac(stara)["rok"] == pytest.approx(m["rok"]) and R.miesiac(stara, None)["rok"] < 0.2
-    assert R.miesiac([1.0] * 36) is None and R.miesiac([]) is None
+    assert R.miesiac([1.01 ** i for i in range(120)]) is None and R.miesiac([1.01 ** i for i in range(120)], None)["ok"] == 1      # 119 miesięcy to jeszcze nie 10 lat
+    assert R.miesiac([1.0] * 36, None) is None and R.miesiac([]) is None
     assert set(R.oceny(c, stara)) == set(R.Z_NAZWA) and set(R.oceny(c[:60], [])) == {"52", "30"}
     rows = [{"t": f"T{i}", "z": R.oceny([10 * (1.02 - i / 1000) ** k for k in range(40)], [])} for i in range(15)] + [{"t": "X", "pula": False, "z": R.oceny([1.1 ** k for k in range(40)], [])}, {"t": "S", "z": R.oceny([10 * 1.02 ** i * (1.6 if i % 2 else 1 / 1.6) for i in range(40)], [])}]
     dobre, reszta = R.ranking(rows, "30")
@@ -155,15 +156,15 @@ def _px(c):
 
 
 def _mies(c):
-    return {"od": "2016-07", "c": c}
+    return {"od": "2016-06", "c": c}
 
 
 def skan(n=45, bez=0):
     """USA: im wyższy numer, tym wolniejszy wzrost; T0 skacze poza kanał w miesiącach."""
     k = [{"t": f"T{i}", "n": f"Firma {i}", "s": None, "mc": 2e11} for i in range(n)]
     px = {f"T{i}": _px([100 * (1.02 - i / 10000) ** q for q in range(259)]) for i in range(n - bez)} | {"SPY": seria(259, c=[100 + i % 13 for i in range(259)])}
-    h = {f"T{i}": _mies([round(10 * math.exp((0.03 - 0.0004 * i) * m + (1.6 if i == 0 else 0.05) * (m % 2)), 6) for m in range(120)]) for i in range(n - bez)}
-    inne = {"od": "2016-07", "c": [10 * 1.001 ** i for i in range(120)]}
+    h = {f"T{i}": _mies([round(10 * math.exp((0.03 - 0.0004 * i) * m + (1.6 if i == 0 else 0.05) * (m % 2)), 6) for m in range(121)]) for i in range(n - bez)}
+    inne = {"od": "2016-06", "c": [10 * 1.001 ** i for i in range(121)]}
     return dict(kand=lambda **q: k, tyg=lambda t, **q: {x: px.get(x) or px["T5"] for x in t if x in px or not x.startswith("T")}, mies=lambda t, **q: {x: h.get(x) or inne for x in t if x in h or not x.startswith("T")})
 
 
@@ -171,7 +172,7 @@ def skan_gpw(n=40):
     k = [{"t": f"F{i}.WA", "n": f"Firma {i}", "s": None, "mc": None} for i in range(n)]
     px = {x["t"]: {**_px([100 * (1.02 - i / 10000) ** q for q in range(200)]), "obrot": 1e6 if i else 1e4} for i, x in enumerate(k)}
     px["F1.WA"] = {q: v[:-3] if isinstance(v, list) else v for q, v in px["F1.WA"].items()}   # zawieszona: brak notowań w ostatnich tygodniach
-    return dict(kand=lambda **q: k, tyg=lambda t, **q: {x: px[x] for x in t}, mies=lambda t, **q: {x: _mies([5.0] * 20 + [5 * 1.01 ** i for i in range(100)]) for x in t}, wig=seria(200, c=[100 + i % 13 for i in range(200)]))
+    return dict(kand=lambda **q: k, tyg=lambda t, **q: {x: px[x] for x in t}, mies=lambda t, **q: {x: _mies([5.0] * 21 + [5 * 1.01 ** i for i in range(100)]) for x in t}, wig=seria(200, c=[100 + i % 13 for i in range(200)]))
 
 
 def test_lista():
@@ -239,7 +240,7 @@ class Zrodlo:
     def spolka(self, t, wig):
         if not self.siec:
             raise OSError("brak sieci")
-        return {"t": t, "info": {**dict.fromkeys(dane.INFO), "nazwa": "Firma", "mc": 2e10, "gielda": "NMS"}, "lata": [["2025-12", 5e9, -1e8]], "tyg": seria(200, 0.02), "mies": {"od": "2016-07", "c": [10 * 1.02 ** i for i in range(120)]}, "indeksy": {"WIG": wig()} if t.endswith(".WA") else {"SPY": seria(200, c=[100 + i % 13 for i in range(200)]), "QQQ": seria(150)}}
+        return {"t": t, "info": {**dict.fromkeys(dane.INFO), "nazwa": "Firma", "mc": 2e10, "gielda": "NMS"}, "lata": [["2025-12", 5e9, -1e8]], "tyg": seria(200, 0.02), "mies": {"od": "2016-06", "c": [10 * 1.02 ** i for i in range(121)]}, "indeksy": {"WIG": wig()} if t.endswith(".WA") else {"SPY": seria(200, c=[100 + i % 13 for i in range(200)]), "QQQ": seria(150)}}
 
     def _not(self, t):
         return {"tyg": seria(260, 0.01), "cena": 100.0, "waluta": "EUR" if t.endswith(".DE") else "USD", "typ": "ETF" if t.endswith(".DE") else "EQUITY", "nazwa": f"{t} Inc", "prognozy": {"zysk1": 0.2, "zrodlo": "Yahoo"}}
@@ -277,7 +278,7 @@ def test_api(api):
     assert s["rows"][0]["t"] == "T1" and s["rows"][0]["co"] == "kup" and s["rows"][10]["co"] == "rezerwa" and s["rows"][-1]["co"] == "nie" and "w kanale tylko" in s["rows"][-1]["opis"]
     assert api.stan("USA", "30")["rows"][0]["t"] == "T0" and api.stan("USA", "30")["rows"][0]["n"] == "Firma 0" and api.stan("USA", "zly")["z"] == "10l"      # inny zakres = inna kolejność
     k = api.karta("t1")
-    assert k["miejsca"]["10l"] == 1 and k["miejsca"]["30"] == 2 and set(k["z"]) == {"max", "10l", "104", "52", "30"} and k["mies"]["od"] == "2016-07" and {len(k["kurs"][q]) for q in "xc"} == {200}
+    assert k["miejsca"]["10l"] == 1 and k["miejsca"]["30"] == 2 and set(k["z"]) == {"max", "10l", "104", "52", "30"} and k["mies"]["od"] == "2016-06" and {len(k["kurs"][q]) for q in "xc"} == {200}
     ind = k["kurs"]["indeksy"]
     assert ind["QQQ"][0] == 100 and ind["QQQ"][-1] is None and ind["SPY"][-1] == 100 + 199 % 13
     assert "2 lata" in k["prompt"] and "wynik wobec S&P 500" in k["prompt"] and "sentyment" in k["prompt"] and "miejsce 1 w moim rankingu" in k["prompt"] and k["rozrzut"]["zle"] == -25

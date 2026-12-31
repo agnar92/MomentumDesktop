@@ -6,6 +6,7 @@ Prosty program na Windows: dwa rankingi spółek, USA (100 największych) i GPW 
 
 1. Wybierz **Ranking USA** albo **Ranking GPW** i kliknij **Pobierz ranking**. Program raz pobiera kursy (Finviz i BiznesRadar: skład, Yahoo Finance: kursy) i liczy od razu wszystkie zakresy: cała historia, 10 lat, 5 lat, 2 lata, 1 rok, 30 tygodni. Zakres zmieniasz przyciskiem nad tabelą.
    - **Kanał:** prosta regresji ± 2 × odchylenie standardowe samej prostej z 30 % zakresu (10 lat: 36 miesięcy).
+   - Zakres 10 lat wymaga pełnych 10 lat na giełdzie, a cała historia co najmniej 3 lat.
    - **Warunki w każdym zakresie te same:** prosta rośnie, kurs był w kanale ponad 80 % czasu i jest w nim dziś.
    - **Punkty** = ile prosta rośnie na rok × udział czasu w kanale.
    - **Równość wzrostu (R²)** na karcie (1 = idealnie po prostej) to zwykłe R²; kafelek pokazuje, z ilu lat jest liczone, bo dłuższa historia zwykle je podnosi. Tylko informacja.

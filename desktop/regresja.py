@@ -18,6 +18,8 @@ SZANSA = {"USA": {"zwykle": (61, 64), "góra": (63, 64), "krótka góra": (60, 6
 ROZRZUT = {"USA": ((0.025, -25, 8, 40, 23), (0.035, -25, 8, 41, 25), (0.045, -29, 8, 49, 30), (0.06, -32, 12, 64, 33), (9, -39, 21, 96, 34)),
            "GPW": ((0.035, -27, 6, 56, 27), (0.045, -33, 8, 64, 33), (0.06, -37, 10, 88, 37), (9, -38, 18, 137, 41)),
            "ETF": ((9, -13, 10, 28, 9),)}
+# lista „na lata” (research etap 248, ten sam rachunek co momentum/na_lata.py na stronie): 100 największych spółek z USA, linia z całej historii
+PULA_LATA, KANAL, MIN_MIES, TEMPO_MIES, CZESC = 100, 2.0, 36, 24, (0.5, 1.5)
 OBROT_MIN = 5e5       # GPW: mniejszy obrót tygodniowy (mediana z pół roku, zł) = ostrzeżenie
 
 
@@ -114,23 +116,55 @@ def sygnaly(ls, wobec, nazwa, prog):
     return o
 
 
-def rownosc(ls):
-    """Lista „na lata” (etap 238): stromość linii z 5 lat ÷ odchylenia od niej, gdy rosną wszystkie cztery linie; inaczej None."""
-    if len(ls) < len(ZAKRESY) or any(x["kat"] <= 0 for x in ls):
+def dlugi(c):
+    """`c` = miesięczne zamknięcia od debiutu (None = brak) → {lat, rok, bez, r2, z, odch, tempo, czesc, pkt, v0, v1} albo None (za krótka historia). pkt = None: nie spełnia warunków."""
+    y = [math.log(x) if x and x > 0 else None for x in c]
+    while y and y[0] is None:
+        y = y[1:]
+    n = len(y)
+    i = [k for k in range(n) if y[k] is not None]
+    if n < MIN_MIES + 1 or y[-1] is None or len(i) < MIN_MIES:
         return None
-    return math.log(1 + ls[-1]["kat"]) / max(ls[-1]["s"], 0.01)
+    m = len(i)
+    mx, my = sum(i) / m, sum(y[k] for k in i) / m
+    vx, vy = sum((k - mx) ** 2 for k in i) / m, sum((y[k] - my) ** 2 for k in i) / m
+    b = sum((k - mx) * (y[k] - my) for k in i) / m / vx
+    r2 = b * b * vx / vy if vy > 0 else 0.0
+    s = math.sqrt(max(vy * (1 - r2), 1e-9))
+    z = (y[-1] - my - b * (n - 1 - mx)) / s
+    naj = max((y[k] - y[k - 12] for k in range(12, n) if y[k] is not None and y[k - 12] is not None), default=0.0)
+    bn = (y[-1] - y[0] - naj) / (n - 1 - 12)
+    o = y[-TEMPO_MIES:]
+    te = None
+    if None not in o and b > 0:
+        sx = (TEMPO_MIES - 1) / 2
+        te = sum((k - sx) * v for k, v in enumerate(o)) / sum((k - sx) ** 2 for k in range(TEMPO_MIES)) / b
+    ok = b > 0 and bn > 0 and te is not None and abs(z) <= KANAL
+    bez = math.exp(12 * bn) - 1
+    return {"lat": (n - 1) / 12, "rok": math.exp(12 * b) - 1, "bez": bez, "r2": r2, "z": z, "odch": s, "tempo": te,
+            "czesc": min(max(te, CZESC[0]), CZESC[1]) if te is not None else None, "pkt": 100 * bez * r2 if ok else None,
+            "v0": math.exp(my - b * mx), "v1": math.exp(my + b * (n - 1 - mx))}
 
 
 def ranking_lata(wiersze):
-    return sorted((w for w in wiersze if w.get("rown") is not None and w.get("bt") is not None and w["bt"] < BETA_MAX), key=lambda w: -w["rown"])
+    return sorted((w for w in wiersze if w.get("pkt") is not None), key=lambda w: -w["pkt"])
 
 
-def ocena_lata(ls):
-    """Spółka trzymana na lata: sprzedaj dopiero, gdy opada linia z 2 lat; miejsce na liście nie ma znaczenia."""
-    dwa = next((x for x in ls if x["w"] == 104), None)
-    if not dwa:
-        return {"co": "brak", "opis": "za krótka historia na linię z 2 lat"}
-    return {"co": "dobrze", "opis": "linia z 2 lat rośnie"} if dwa["kat"] > 0 else {"co": "slabo", "opis": "linia z 2 lat opada: sprzedaj"}
+def czesci(rank):
+    """{ticker: jaka część pieniędzy przypada na każdą z 10 pierwszych spółek listy „na lata”} — według tempa."""
+    t = rank[:KUP]
+    s = sum(w["czesc"] for w in t)
+    return {w["t"]: w["czesc"] / s for w in t}
+
+
+def ocena_lata(rank, t):
+    """Spółka trzymana na lata: zostaje, dopóki jest w pierwszej 10; sprawdzamy co 3 miesiące."""
+    if not rank:
+        return {"co": "brak", "opis": "pobierz listę „na lata”, żeby ocenić"}
+    cz = czesci(rank)
+    if t in cz:
+        return {"co": "dobrze", "opis": f"miejsce {next(i for i, w in enumerate(rank) if w['t'] == t) + 1}, część {cz[t] * 100:.0f} %"}
+    return {"co": "slabo", "opis": "poza pierwszą 10 listy „na lata”: sprzedaj przy przeglądzie"}
 
 
 def ocena_linii(ls, indeks, nazwa, etf=False):

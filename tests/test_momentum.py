@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import math
 import threading
 import time
 import urllib.error
@@ -192,21 +193,48 @@ def test_lista_gpw():
         dane.lista(log=lambda m: None, **q)
 
 
-def skan_lata(n=45, moje=()):
-    k = [{"t": f"T{i}", "n": f"Firma {i}", "s": None, "mc": 2e10} for i in range(n)]
-    def c(i):   # im wyższy numer, tym większe wahania wokół tej samej linii; T44 od dwóch lat spada
-        return [100 * 1.004 ** j * (1 + (0.03 + 0.004 * i) * (j % 2)) * (0.985 ** max(0, j - 170) if i == 44 else 1) for j in range(260)]
-    px = {f"T{i}": seria(260, c=c(i)) for i in range(n)} | {"SPY": seria(260, c=[100 + j % 13 for j in range(260)])}
-    return dict(kand=lambda **q: k, tyg=lambda t, **q: {x: px[x] for x in t if x in px})
+def skan_lata(n=45):
+    k = [{"t": f"T{i}", "n": f"Firma {i}", "s": None, "mc": 2e11} for i in range(n)]
+    def c(i):   # im wyższy numer, tym wolniejszy wzrost; T0 zwalnia, T1 przyspiesza, T44 urosła tylko w jednym roku
+        r = [(0.03 - 0.0004 * i) * (0.6 if i == 0 and m > 96 else 1.4 if i == 1 and m > 96 else 1) for m in range(120)]
+        if i == 44:
+            r = [0.1 if 100 < m <= 110 else -0.001 for m in range(120)]
+        y = [0.0]
+        for x in r[1:]:
+            y.append(y[-1] + x)
+        return [round(10 * math.exp(v + 0.2 * ((m + 2) % 3 - 1)), 6) for m, v in enumerate(y)]
+    h = {f"T{i}": {"od": "2016-07", "c": c(i)} for i in range(n)}
+    return dict(kand=lambda **q: k, mies=lambda t, **q: {x: h[x] for x in t if x in h})
+
+
+def test_dlugi():
+    o = R.dlugi([None] + [10 * 1.02 ** i for i in range(80)])
+    assert o["rok"] == pytest.approx(1.02 ** 12 - 1) and o["bez"] == pytest.approx(o["rok"]) and o["r2"] == pytest.approx(1) and o["tempo"] == pytest.approx(1)
+    assert R.dlugi([1.0] * 36) is None and R.dlugi([]) is None
 
 
 def test_lista_lata():
     d = dane.lista_lata([{"t": "T44", "n": "Moja"}], log=lambda m: None, **skan_lata())
     r = R.ranking_lata(d["rows"])
-    assert [x["t"] for x in r[:3]] == ["T0", "T1", "T2"] and d["ile"] == 45 and d["spelnia"] == 44 and "T44" in {x["t"] for x in d["rows"]} and len(r[0]["mini"]["c"]) == 52
-    assert R.ocena_lata(r[0]["linie"])["co"] == "dobrze" and R.ocena_lata([])["co"] == "brak"
+    cz = R.czesci(r)
+    assert [x["t"] for x in r[:3]] == ["T1", "T2", "T3"] and d["ile"] == 45 and d["spelnia"] == 44 and d["mies"] == "2026-06" and len(d["rows"]) == 31
+    assert next(x for x in d["rows"] if x["t"] == "T44")["pkt"] is None            # jednorazowy strzał
+    assert sum(cz.values()) == pytest.approx(1) and len(cz) == 10 and cz["T1"] > cz["T2"]
+    assert R.ocena_lata(r, "T1")["co"] == "dobrze" and R.ocena_lata(r, "T30")["co"] == "slabo" and R.ocena_lata([], "T1")["co"] == "brak"
     with pytest.raises(ValueError):
         dane.lista_lata(log=lambda m: None, **skan_lata(20))
+
+
+def test_najwieksze():
+    def get(u, params, **q):
+        return strona(params["r"], 310) if "r" in params else strona(1, 5)
+    k = dane.najwieksze(log=lambda m: None, get=get)
+    assert len(k) == 100 and len({x["t"] for x in k}) == 100
+
+
+def test_miesieczna():
+    h = dane._miesieczna({"2025-11": 1.0, "2026-01": 3.0})
+    assert h == {"od": "2025-11", "c": [1.0, None, 3.0]} and dane._koniec(h) == "2026-01"
 
 
 def test_kandydaci_wszyscy():
@@ -250,7 +278,7 @@ class Zrodlo:
     def spolka(self, t, wig):
         if not self.siec:
             raise OSError("brak sieci")
-        return {"t": t, "info": {**dict.fromkeys(dane.INFO), "nazwa": "Firma", "mc": 2e10, "gielda": "NMS"}, "lata": [["2025-12", 5e9, -1e8]], "tyg": seria(200, 0.02), "indeksy": {"WIG": wig()} if t.endswith(".WA") else {"SPY": seria(200, c=[100 + i % 13 for i in range(200)]), "QQQ": seria(150)}}
+        return {"t": t, "info": {**dict.fromkeys(dane.INFO), "nazwa": "Firma", "mc": 2e10, "gielda": "NMS"}, "lata": [["2025-12", 5e9, -1e8]], "tyg": seria(200, 0.02), "mies": {"od": "2016-07", "c": [10 * 1.02 ** i for i in range(120)]}, "indeksy": {"WIG": wig()} if t.endswith(".WA") else {"SPY": seria(200, c=[100 + i % 13 for i in range(200)]), "QQQ": seria(150)}}
 
     def _not(self, t):
         return {"tyg": seria(260, 0.01), "cena": 100.0, "waluta": "EUR" if t.endswith(".DE") else "USD", "typ": "ETF" if t.endswith(".DE") else "EQUITY", "nazwa": f"{t} Inc", "prognozy": {"zysk1": 0.2, "zrodlo": "Yahoo"}}
@@ -338,10 +366,12 @@ def test_api_lata(api):
     pobierz(api, "LATA")
     s = api.stan("LATA")
     r = {x["t"]: x for x in s["rows"]}
-    assert not s["zadanie"]["blad"] and len(s["rows"]) == 31 and r["T0"]["co"] == "kup" and r["T1"]["co"] == "trzymaj" and r["T20"]["co"] == "nie" and r["T44"]["co"] == "sprzedaj"
+    assert not s["zadanie"]["blad"] and len(s["rows"]) == 31 and r["T2"]["co"] == "kup" and r["T1"]["co"] == "trzymaj" and r["T20"]["co"] == "nie" and r["T44"]["co"] == "sprzedaj"
     assert "T44" not in {x["t"] for x in api.stan()["rows"]}         # na lata = poza zasadami listy 30 tygodni
     p = {x["t"]: x for x in api.portfel()["rows"]}
-    assert p["T1"]["gr"] == "lata" and p["T1"]["stan"] == {"co": "dobrze", "opis": "linia z 2 lat rośnie"} and api.karta("T1")["stan"]["opis"] == "linia z 2 lat rośnie"
+    assert p["T1"]["gr"] == "lata" and p["T1"]["stan"]["co"] == "dobrze" and p["T1"]["stan"]["opis"].startswith("miejsce 1, część") and p["T1"]["stan"]["opis"].endswith("masz 50 %") and p["T44"]["stan"]["co"] == "slabo"
+    k = api.karta("T1")
+    assert k["stan"]["opis"].startswith("miejsce 1") and k["lata_linia"]["r2"] == pytest.approx(1) and k["lata_miejsce"]["m"] == 1 and k["lata_miejsce"]["ile"] > 0.1
 
 
 def test_karta_ze_starej_wersji(api):

@@ -2,7 +2,7 @@
 import json
 import re
 
-from .regresja import ZAKRES_NAZWA
+from .regresja import Z_NAZWA, ZAKRES_NAZWA, powod
 
 OCENY = {1: "wzrost raczej się skończył", 2: "słaby potencjał", 3: "trudno powiedzieć", 4: "dobry potencjał", 5: "bardzo dobry potencjał"}
 
@@ -33,17 +33,14 @@ def _dane(k):
         o.append(f"linia regresji {ZAKRES_NAZWA[x['w']]}: {_p(x['kat'], 2)} na tydzień, {_p(x['razem'], 0)} przez cały zakres; kurs {_p(x['z'], 0)} wobec linii; typowe wahania ±{x['s'] * 100:.0f} %" + (f"; wynik wobec {rynek}: {_p(wb, 0)}" if wb is not None else ""))
     if k["sygnaly"]:
         o.append("sygnały za wzrostem: " + (", ".join(n for n, t in k["sygnaly"] if t) or "brak") + "; przeciw: " + (", ".join(n for n, t in k["sygnaly"] if not t) or "brak"))
-    if k.get("nerw"):
-        o.append(f"nerwowość (wahania wokół linii wobec zwykłych ruchów tej spółki): {k['nerw']['co']}")
     if k.get("rozrzut"):
         q = k["rozrzut"]
         o.append(f"historia podobnie zmiennych papierów po 12 miesiącach: 1 na 10 najgorszych {q['zle']} % lub gorzej, środek {q['srodek']:+d} %, 1 na 10 najlepszych {q['dobre']:+d} % lub lepiej; spadek o 20 % po drodze w {q['spadek']} % przypadków")
     if k.get("szansa"):
         q = k["szansa"]
         o.append(f"częstość wyższego kursu po roku przy takim układzie linii: {q['m12'] or q['zw12']} %, zwykle {q['zw12']} %")
-    m = k.get("miejsce")
-    if m and m.get("m"):
-        o.append(f"miejsce na mojej liście momentum: {m['m']}")
+    if k["z"]:
+        o.append("czas w kanale prostej regresji (± 2 odchylenia samej prostej; dużo = równy wzrost): " + "; ".join(f"{Z_NAZWA[z]}: prosta {_p(x['rok'], 0)} na rok, {x['czas'] * 100:.0f} % czasu w kanale, {powod(x) or 'spełnia moje warunki'}" + (f", miejsce {k['miejsca'][z]} w moim rankingu" if k["miejsca"].get(z) else "") for z, x in k["z"].items()))
     o.append(f"zmiana kursu z 6 miesięcy: {_p(k.get('r6'), 0)}; beta do {rynek}: {_l(k.get('bt'))}")
     p = k.get("prognozy") or {}
     pr = [f"{n} {_p(p[a], 0)}" for a, n in (("przych0", "przychody ten rok"), ("przych1", "przychody następny rok"), ("zysk0", "zysk na akcję ten rok"), ("zysk1", "zysk na akcję następny rok"), ("zysk5", "zysk na akcję przez 5 lat, na rok"), ("rew", "zmiana prognozy zysku z 90 dni")) if p.get(a) is not None]

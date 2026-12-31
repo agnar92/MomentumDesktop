@@ -29,8 +29,7 @@ def rynek(t):
     return "GPW" if t.endswith(".WA") else "USA"
 
 
-LISTY = {"USA": "lista", "GPW": "lista_gpw"}   # plik ostatniego skanu
-LATA = "lista_lata"                            # lista „na lata” (100 największych z USA, w swoim kanale ponad 80 % czasu z 10 lat)
+LISTY = {"USA": "lista", "GPW": "lista_gpw"}   # plik ostatnio pobranego rankingu
 
 
 def dzis():
@@ -38,7 +37,7 @@ def dzis():
 
 
 class Api:
-    """`store.cache("lista")` i `lista_gpw` = ostatnie skany, `wig` = notowania indeksu WIG, `spolki` = {ticker: {mam, grupa (lista / wlasna / lata), szt, koszt, typ, waluta, nazwa, mc, ocena, notatka, analizy}}, `portfel` = notowania trzymanych spółek i ETF-ów, data/karty/ = pobrane karty."""
+    """`store.cache("lista")` i `lista_gpw` = ostatnio pobrane rankingi, `wig` = notowania indeksu WIG, `spolki` = {ticker: {mam, grupa (lista / wlasna), zakres (według którego rankingu trzymana), szt, koszt, typ, waluta, nazwa, mc, ocena, notatka, analizy}}, `portfel` = notowania trzymanych spółek i ETF-ów, data/karty/ = pobrane karty."""
 
     def __init__(self, store, zrodlo=dane):
         self.store, self.zrodlo = store, zrodlo
@@ -54,10 +53,17 @@ class Api:
 
     def _wpis(self, t):
         w = self._wpisy().get(t, {})
-        return {"mam": bool(w.get("mam")), "grupa": w.get("grupa") or "lista", "szt": w.get("szt"), "koszt": w.get("koszt"), "ocena": w.get("ocena"), "notatka": w.get("notatka", ""), "analizy": w.get("analizy", [])}
+        return {"mam": bool(w.get("mam")), **self._zasady(w), "szt": w.get("szt"), "koszt": w.get("koszt"), "ocena": w.get("ocena"), "notatka": w.get("notatka", ""), "analizy": w.get("analizy", [])}
+
+    @staticmethod
+    def _zasady(w):
+        """Według czego trzymana: własna albo ranking z danego zakresu. Dawne „na lata” = ranking z 10 lat; dawna lista z 30 tygodni nie ma odpowiednika (zakres None)."""
+        g = w.get("grupa") or "lista"
+        return {"grupa": "lista", "zakres": "10l"} if g == "lata" else {"grupa": g, "zakres": w.get("zakres") if g == "lista" else None}
 
     def _lista(self, r):
-        return self.store.cache(LISTY[r if r in LISTY else "USA"])
+        ls = self.store.cache(LISTY[r if r in LISTY else "USA"])
+        return ls if all("z" in w for w in ls.get("rows", [])) else {}   # zapis starszej wersji programu = brak rankingu
 
     def _wig(self):
         """Tygodnie WIG; notowania z ostatnich 12 godzin nie są pobierane ponownie, bez połączenia z BiznesRadar zostają ostatnie zapisane."""
@@ -72,62 +78,34 @@ class Api:
                     self.store.save_cache("wig", z)
             return dane.wig_tygodnie(z["dni"])
 
-    @staticmethod
-    def _z_listy(sp, r):
-        """Trzymane spółki z rynku `r`, które mają iść według zasad listy (własne spółki i ETF-y nie)."""
-        return [t for t, w in sp.items() if w.get("mam") and (w.get("grupa") or "lista") == "lista" and rynek(t) == r]
-
-    def _pozycje(self, r, sp, rows):
-        """(udziały i nadwyżki trzymanych spółek z rynku `r`, tickery bez liczby akcji). Bez kompletu liczb i kursów udziałów nie liczymy, bo byłyby zawyżone."""
-        ceny = {x["t"]: x.get("cena") for x in rows}
-        ma = self._z_listy(sp, r)
-        brak = sorted(t for t in ma if not sp[t].get("szt"))
-        if brak or any(not ceny.get(t) for t in ma):
-            return {}, brak
-        return R.zmniejsz({t: (sp[t]["szt"], ceny[t]) for t in ma}), []
-
-    def _rank_lata(self):
-        return R.ranking_lata([w for w in self.store.cache(LATA).get("rows", []) if "czas" in w])   # zapis starszej wersji = brak listy
-
-    def _miejsce_lata(self, t):
-        """Miejsce spółki w pierwszej 30 listy „na lata” albo None."""
-        return next((i + 1 for i, w in enumerate(self._rank_lata()[:R.TRZYMAJ]) if w["t"] == t), None)
-
-    def stan_lata(self):
-        ls, sp, rank = self.store.cache(LATA), self._wpisy(), self._rank_lata()
-        if not rank:   # brak listy albo zapis starszej wersji programu
-            ls = {}
-        m, cz = {w["t"]: i + 1 for i, w in enumerate(rank[:R.TRZYMAJ])}, {w["t"] for w in rank[:R.KUP]}
-        moje = {t for t, w in sp.items() if w.get("mam") and w.get("grupa") == "lata"}
-        rows = []
-        for w in rank[:R.TRZYMAJ] + [x for x in ls.get("rows", []) if x["t"] in moje and x["t"] not in m]:
-            s = sp.get(w["t"], {})
-            co = ("trzymaj" if w["t"] in cz else "sprzedaj") if w["t"] in moje else "kup" if w["t"] in cz else "nie"
-            rows.append({**w, "m": m.get(w["t"]), "co": co, "opis": R.ocena_lata(rank, w["t"])["opis"], "mam": bool(s.get("mam")), "ocena": s.get("ocena") or (s["analizy"][-1]["ocena"] if s.get("analizy") else None)})
-        with self.lock:
-            zad = dict(self.zad)
-        return {"r": "LATA", "data": ls.get("data"), "mies": ls.get("mies"), "ile": ls.get("ile"), "spelnia": ls.get("spelnia"), "rows": rows, "nowe": [], "brak_szt": [], "zadanie": zad}
-
-    def stan(self, r="USA"):
-        if r == "LATA":
-            return self.stan_lata()
+    def stan(self, r="USA", z=None):
         r = r if r in LISTY else "USA"
+        z = z if z in R.Z_NAZWA else R.Z_START[r]
         ls, sp = self._lista(r), self._wpisy()
-        rank = R.ranking(ls.get("rows", []))
-        wid = rank[:R.TRZYMAJ]
-        ma, moje = set(self._z_listy(sp, r)), {t for t, w in sp.items() if w.get("mam")}
-        m4 = R.zmiana_miejsca(ls.get("rows", []))
-        poz, brak = self._pozycje(r, sp, ls.get("rows", []))
-        rows = []
-        for w in wid + [x for x in ls.get("rows", []) if x["t"] in ma and x not in wid]:
-            s = sp.get(w["t"], {})
-            a = s.get("analizy") or []
-            rows.append({**w, **R.miejsce(rank, w, w["t"] in moje), "mam": w["t"] in moje, "m4": m4.get(w["t"]), "poz": poz.get(w["t"]), "maly_obrot": r == "GPW" and (w.get("obrot") or 0) < R.OBROT_MIN, "ocena": s.get("ocena") or (a[-1]["ocena"] if a else None)})
-        jest = {r["t"] for r in rows}
-        nowe = [{"t": t, "n": sp[t].get("nazwa") or t} for t in sorted(ma - jest)]   # dodane po ostatnim skanie
+        lr = ls.get("rows", [])
+        dobre, reszta = R.ranking(lr, z)
+        zas = {t: self._zasady(w) for t, w in sp.items() if w.get("mam") and rynek(t) == r}
+        moje = {t for t, w in zas.items() if w["grupa"] == "lista" and w["zakres"] == z}   # trzymane według tego rankingu
+        m = {w["t"]: i + 1 for i, w in enumerate(dobre)}
+
+        def wiersz(w):
+            s, a = sp.get(w["t"], {}), sp.get(w["t"], {}).get("analizy") or []
+            q = m.get(w["t"])
+            co = ("trzymaj" if w["t"] in zas else "kup") if q and q <= R.KUP else "sprzedaj" if w["t"] in moje else "rezerwa" if q else "nie"
+            return {**(w["z"].get(z) or {}), **{k: v for k, v in w.items() if k != "z"}, "m": q, "co": co, "opis": R.powod(w["z"].get(z)) if w.get("pula", True) else "poza pulą rankingu", "mam": w["t"] in zas, "ocena": s.get("ocena") or (a[-1]["ocena"] if a else None)}
+        rows = [wiersz(w) for w in dobre[:R.POKAZ] + [w for w in lr if w["t"] in moje and m.get(w["t"], 99) > R.POKAZ] + [w for w in reszta if w["t"] not in moje][:R.POKAZ]]
+        jest = {w["t"] for w in lr}
         with self.lock:
             zad = dict(self.zad)
-        return {"r": r, "ile": len(ls.get("rows", [])), "brak_szt": brak, "data": ls.get("data"), "tydzien": ls.get("tydzien"), "udzial": ls.get("udzial"), "rynek": ls.get("rynek"), "rows": rows, "nowe": nowe, "zadanie": zad}
+        return {"r": r, "z": z, "ile": ls.get("ile"), "spelnia": len(dobre), "data": ls.get("data"), "tydz": ls.get("tydz"), "mies": ls.get("mies"), "rynek": ls.get("rynek"), "rows": rows,
+                "nowe": [{"t": t, "n": sp[t].get("nazwa") or t} for t in sorted(moje - jest)] if lr else [], "zadanie": zad}
+
+    def _miejsca(self, t):
+        """Miejsce spółki w rankingu jej rynku w każdym zakresie (None = nie spełnia warunków); {} = brak pobranego rankingu albo spółka spoza puli."""
+        lr = self._lista(rynek(t)).get("rows", [])
+        if not any(w["t"] == t and w.get("pula", True) for w in lr):
+            return {}
+        return {z: next((i + 1 for i, w in enumerate(R.ranking(lr, z)[0]) if w["t"] == t), None) for z in R.Z_NAZWA}
 
     def karta(self, t, odswiez=False):
         s = dane.symbol(t)
@@ -149,23 +127,18 @@ class Api:
 
     def _zloz(self, z, stare=False):
         ty, i, t = z["tyg"], z["info"], z["t"]
-        ln = R.linia(ty["c"])
-        w = dane.wiersz({"t": t, "mc": i.get("mc"), "usa": i.get("gielda") in dane.GIELDY_USA if i.get("gielda") else "." not in t}, ty, z["indeksy"].get("WIG" if rynek(t) == "GPW" else "SPY") or {"d": [], "c": []})
-        ls = self._lista(rynek(t))
-        rank = R.ranking(ls.get("rows", []))
-        zl = next((x for x in rank if x["t"] == t), None)
-        wp = self._wpis(t)
-        poz, _ = self._pozycje(rynek(t), self._wpisy(), ls.get("rows", []))
         ind = "WIG" if rynek(t) == "GPW" else "SPY"
+        w = dane.wiersz(ty, z["indeksy"].get(ind) or {"d": [], "c": []})
+        wp = self._wpis(t)
         ls5, etf = R.linie(ty["c"]), i.get("typ") == "ETF"
         idx = z["indeksy"].get(ind)
         mi = z.get("mies") or {"od": "", "c": []}
-        lata = {q: x for q, x in (("10", R.dlugi(mi["c"])), ("cala", R.dlugi(mi["c"], None))) if x}
         wobec = {w: R.sila(ty, idx, n) for w, n in ((30, 30), *((x["w"], x["n"]) for x in ls5 if x["w"] != 30))}
         prog = z.get("prognozy")
-        k = {"t": t, "rynek": ind, "lata_linia": lata and {**lata, "od": mi["od"], "c": mi["c"]}, "lata_miejsce": self._miejsce_lata(t), "wobec": wobec, "sygnaly": R.sygnaly(ls5, wobec[30], ind, prog), "zgoda": R.zgoda_prognoz(ls5, prog), "rozrzut": R.rozrzut(ty["c"], t, etf), "linie": ls5, "szansa": R.szansa(ls5, t, etf), "stan": R.ocena_lata(self._rank_lata(), t) if self._wpis(t)["grupa"] == "lata" else R.ocena_linii(ls5, (z["indeksy"].get(ind) or {"c": []})["c"], ind, etf), "prognozy": prog, "wsk": z.get("wsk"), "poz": poz.get(t), "maly_obrot": rynek(t) == "GPW" and (w["obrot"] or 0) < R.OBROT_MIN, "info": i, "lata": z["lata"], "kt": w["kt"], "bt": w["bt"], "r6": w["r6"], "z": ln and ln["z"], "s": ln and ln["s"], "nerw": w["nerw"], "cena": i.get("cena") or w["cena"], "stare": stare, "niepelne": bool(z.get("niepelne")),
-             "pobrano": dt.datetime.fromtimestamp(z["czas"]).strftime("%Y-%m-%d %H:%M"), "miejsce": R.miejsce(rank, zl or w, wp["mam"]) if rank else None, "wpis": wp,
-             "kurs": {"x": ty["d"], **{q: ty[q] for q in "ohlc" if q in ty}, "indeksy": {n: R.wyrownaj(ty["d"], v) for n, v in z["indeksy"].items()}}}
+        k = {"t": t, "rynek": ind, "z": R.oceny(ty["c"], mi["c"]), "mies": mi, "miejsca": self._miejsca(t), "wobec": wobec, "sygnaly": R.sygnaly(ls5, wobec[30], ind, prog), "zgoda": R.zgoda_prognoz(ls5, prog), "rozrzut": R.rozrzut(ty["c"], t, etf), "linie": ls5, "szansa": R.szansa(ls5, t, etf),
+             "stan": R.ocena_rankingu(self._lista(rynek(t)).get("rows", []), wp["zakres"], t) if wp["mam"] and wp["grupa"] == "lista" and not etf else R.ocena_linii(ls5, (idx or {"c": []})["c"], ind, etf), "prognozy": prog, "wsk": z.get("wsk"), "maly_obrot": rynek(t) == "GPW" and (w["obrot"] or 0) < R.OBROT_MIN,
+             "info": i, "lata": z["lata"], "bt": w["bt"], "r6": w["r6"], "cena": i.get("cena") or w["cena"], "stare": stare, "niepelne": bool(z.get("niepelne")), "pobrano": dt.datetime.fromtimestamp(z["czas"]).strftime("%Y-%m-%d %H:%M"), "wpis": wp,
+             "kurs": {"x": ty["d"], "c": ty["c"], "indeksy": {n: R.wyrownaj(ty["d"], v) for n, v in z["indeksy"].items()}}}
         k["prompt"] = analiza.prompt(k, dzis())
         return k
 
@@ -182,15 +155,17 @@ class Api:
         def f(w):
             if "mam" in b:
                 w["mam"] = bool(b["mam"])
-                rank = R.ranking(self._lista(rynek(dane.symbol(b["t"]))).get("rows", []))[:R.TRZYMAJ]
-                w["grupa"] = "lista" if any(x["t"] == dane.symbol(b["t"]) for x in rank) else "lata" if (self._miejsce_lata(dane.symbol(b["t"])) or 99) <= R.KUP else "wlasna"
+                t = dane.symbol(b["t"])
+                q = b.get("zakres") if b.get("zakres") in R.Z_NAZWA else R.Z_START[rynek(t)]
+                w["grupa"], w["zakres"] = ("lista", q) if (self._miejsca(t).get(q) or 99) <= R.KUP else ("wlasna", None)
                 w["nazwa"], w["mc"] = b.get("nazwa") or w.get("nazwa"), b.get("mc") or w.get("mc")
             for q in ("szt", "koszt"):
                 if q in b:
                     x = b[q]
                     w[q] = float(x) if isinstance(x, (int, float)) and 0 < x < 1e12 else None
-            if b.get("grupa") in ("lista", "wlasna", "lata"):
-                w["grupa"] = b["grupa"]
+            g, _, q = str(b.get("grupa") or "").partition(":")
+            if g == "wlasna" or (g == "lista" and q in R.Z_NAZWA):
+                w["grupa"], w["zakres"] = g, q or None
             if "ocena" in b:
                 w["ocena"] = int(b["ocena"]) if b["ocena"] in (1, 2, 3, 4, 5) else None
             if "notatka" in b:
@@ -233,36 +208,29 @@ class Api:
         ku, wal = p.get("kursy", {}), p.get("waluty", {})
         wig = self._wig() if any(rynek(t) == "GPW" for t in ma) else None
         listy = {r: self._lista(r).get("rows", []) for r in LISTY}
-        rank, rlata = {r: R.ranking(x) for r, x in listy.items()}, self._rank_lata()
-        poz = {r: self._pozycje(r, sp, x)[0] for r, x in listy.items()}
         rows = []
         for t in ma:
             w, x, r = sp[t], ku.get(t), rynek(t)
             typ = (x or {}).get("typ") or "EQUITY"
             etf = typ == "ETF"
-            gr = "etf" if etf else w.get("grupa") or "lista"
-            o = {"t": t, "n": (x or {}).get("nazwa") or w.get("nazwa") or t, "gr": gr, "szt": w.get("szt"), "koszt": w.get("koszt"), "ocena": w.get("ocena") or (w["analizy"][-1]["ocena"] if w.get("analizy") else None)}
+            zas = self._zasady(w)
+            gr = "etf" if etf else zas["grupa"]
+            o = {"t": t, "zakres": zas["zakres"], "n": (x or {}).get("nazwa") or w.get("nazwa") or t, "gr": gr, "szt": w.get("szt"), "koszt": w.get("koszt"), "ocena": w.get("ocena") or (w["analizy"][-1]["ocena"] if w.get("analizy") else None)}
             if x:
                 idx = (wig if r == "GPW" else (ku.get("SPY") or {}).get("tyg")) or {"d": [], "c": []}
-                q = dane.wiersz({"t": t, "mc": w.get("mc"), "usa": "." not in t}, x["tyg"], idx)
+                q = dane.wiersz(x["tyg"], idx)
                 ls = R.linie(x["tyg"]["c"])
                 kurs = wal.get(x["waluta"])
-                o |= {"waluta": x["waluta"], "cena": x["cena"], "kt": q["kt"], "mini": q["mini"], "nerw": None if etf else q["nerw"], "linie": [{"w": a["w"], "kat": a["kat"]} for a in ls],
+                o |= {"waluta": x["waluta"], "cena": x["cena"], "mini": q["mini"], "linie": [{"w": a["w"], "kat": a["kat"]} for a in ls],
                       "szansa": R.szansa(ls, t, etf), "prognozy": x.get("prognozy"), "wart": o["szt"] * x["cena"] * kurs if o["szt"] and kurs else None,
                       "zysk": x["cena"] / o["koszt"] - 1 if o["koszt"] else None, "zysk_pln": (x["cena"] - o["koszt"]) * o["szt"] * kurs if o["koszt"] and o["szt"] and kurs else None}
-                if gr == "lista":
-                    if rank[r]:
-                        o |= {"m": R.miejsce(rank[r], next((a for a in rank[r] if a["t"] == t), q), True), "poz": poz[r].get(t)}
-                elif gr == "lata":
-                    o["stan"] = R.ocena_lata(rlata, t)
-                else:
-                    o["stan"] = R.ocena_linii(ls, idx["c"], "WIG" if r == "GPW" else "SPY", etf)
+                o["stan"] = R.ocena_rankingu(listy[r], zas["zakres"], t) if gr == "lista" else R.ocena_linii(ls, idx["c"], "WIG" if r == "GPW" else "SPY", etf)
             rows.append(o)
         razem = sum(o.get("wart") or 0 for o in rows)
         nad = R.zmniejsz({o["t"]: (1, o["wart"]) for o in rows if o.get("wart")})
         for o in rows:
             o["u"] = o["wart"] / razem if o.get("wart") else None
-            if o["gr"] in ("wlasna", "lata") and o["u"] and nad[o["t"]]["u"] > nad[o["t"]]["limit"] + 1e-9:
+            if o["gr"] != "etf" and o["u"] and nad[o["t"]]["u"] > nad[o["t"]]["limit"] + 1e-9:
                 o["duza"] = nad[o["t"]]["limit"]
         rows.sort(key=lambda o: -(o.get("wart") or 0))
         return {"rows": rows, "razem": razem, "zysk": sum(o.get("zysk_pln") or 0 for o in rows) if any(o.get("zysk_pln") is not None for o in rows) else None, "stare": stare,
@@ -296,12 +264,12 @@ class Api:
 
     def pobierz(self, r="USA"):
         """Skan w tle; False, gdy już trwa."""
-        r = r if r in LISTY or r == "LATA" else "USA"
+        r = r if r in LISTY else "USA"
         with self.lock:
             if self.zad["trwa"]:
                 return False
-            self.zad = {"trwa": True, "rynek": r, "postep": 0.0, "log": "Pobieram listę…", "blad": ""}
-        moje = [{"t": t, "n": w.get("nazwa") or t, "s": None, "mc": w.get("mc"), **({"usa": False} if "." in t and r == "USA" else {})} for t, w in self._wpisy().items() if (w.get("mam") and w.get("grupa") == "lata" and rynek(t) == "USA" if r == "LATA" else t in self._z_listy(self._wpisy(), r))]
+            self.zad = {"trwa": True, "rynek": r, "postep": 0.0, "log": "Pobieram spółki…", "blad": ""}
+        moje = [{"t": t, "n": w.get("nazwa") or t, "s": None, "mc": w.get("mc")} for t, w in self._wpisy().items() if w.get("mam") and rynek(t) == r and self._zasady(w)["grupa"] == "lista"]
 
         def ustaw(**k):
             with self.lock:
@@ -310,11 +278,8 @@ class Api:
         def praca():
             try:
                 kw = dict(log=lambda m: ustaw(log=m), postep=lambda x: ustaw(postep=x))
-                if r == "LATA":
-                    self.store.save_cache(LATA, self.zrodlo.lista_lata(moje, **kw))
-                else:
-                    self.store.save_cache(LISTY[r], self.zrodlo.lista(moje, wig=self._wig() if r == "GPW" else None, **kw))
-                ustaw(trwa=False, postep=1.0, log="Lista gotowa")
+                self.store.save_cache(LISTY[r], self.zrodlo.lista(moje, wig=self._wig() if r == "GPW" else None, **kw))
+                ustaw(trwa=False, postep=1.0, log="Ranking gotowy")
             except Exception as e:
                 ustaw(trwa=False, blad=str(e) or type(e).__name__)
         threading.Thread(target=praca, daemon=True).start()
@@ -346,7 +311,7 @@ def make_server(api, port=0, token=None, root=None):
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             n = int(self.headers.get("Content-Length") or 0)
             surowe = self.rfile.read(n) if n else b""
-            f = {("GET", "stan"): lambda b: api.stan(q.get("rynek", "USA")), ("GET", "karta"): lambda b: api.karta(q.get("t", ""), q.get("odswiez") == "1"),
+            f = {("GET", "stan"): lambda b: api.stan(q.get("rynek", "USA"), q.get("z")), ("GET", "karta"): lambda b: api.karta(q.get("t", ""), q.get("odswiez") == "1"),
                  ("GET", "szukaj"): lambda b: api.zrodlo.szukaj(q.get("q", "")), ("POST", "pobierz"): lambda b: {"start": api.pobierz(b.get("rynek", "USA"))},
                  ("GET", "portfel"): lambda b: api.portfel(q.get("odswiez") == "1"), ("POST", "portfel/dodaj"): api.dodaj_pozycje, ("POST", "eksport"): api.eksport, ("POST", "zapisz"): api.zapisz, ("POST", "analiza"): api.dodaj_analize, ("POST", "analiza/usun"): api.usun_analize}.get((metoda, u.path[5:]))
             if not f:

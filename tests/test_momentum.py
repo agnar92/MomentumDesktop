@@ -31,19 +31,6 @@ def test_linia():
     assert x["kat"] == pytest.approx(0.02) and x["z"] == pytest.approx(0) and len(x["v"]) == 30
     assert R.linia(c[:-1] + [c[-1] * 1.3])["z"] > 0.1
     assert R.linia(c[:29]) is None
-    assert x["km"] == 9 and x["kanal"] == pytest.approx(2 * statistics.pstdev([math.log(1.02) * i for i in range(9)])) and x["czas"] == 1      # ten sam kanał co na lata: 30 % zakresu
-    assert y["kanal"] == pytest.approx(x["kanal"], rel=0.2)                                     # skoki kursu nie poszerzają kanału
-
-
-def test_nerwowosc():
-    def c(przed, okno):   # tygodniowe ruchy ± przed oknem i odchylenia ± w oknie 30 tygodni
-        a = [100 * (1 + przed * (i % 2)) for i in range(80)]
-        return a + [100 * 1.02 ** i * (1 + okno * (i % 2)) for i in range(30)]
-    assert R.nerwowosc(c(0.05, 0.05))["co"] == "spokojna" and R.nerwowosc(c(0.05, 0.4))["co"] == "nerwowa"
-    assert R.nerwowosc(c(0.3, 0.4))["co"] == "spokojna"             # te same wahania, ale spółka zwykle rusza się mocno
-    x = c(0.05, 0.15)
-    assert R.nerwowosc(x)["co"] == "zwykła" and R.nerwowosc(x, gpw=True)["x"] == R.nerwowosc(x)["x"]
-    assert R.nerwowosc(x[-60:]) is None
 
 
 def test_zamkniete_tygodnie():
@@ -111,29 +98,26 @@ def test_sklad_gpw():
     assert 125 <= len(k) <= 140 and "ALE.WA" in {x["t"] for x in k}
 
 
-def w(t, kt, **k):
-    return {"t": t, "n": t, "mc": 2e10, "bt": 1.0, "kt": kt, "r6": 0.5, "cena": 10, **k}
-
-
-def test_ranking_i_miejsce():
-    rows = [w(f"A{i}", 0.05 - i / 1000) for i in range(40)]
-    r = R.ranking(rows[::-1] + [w("B", 1, bt=2), w("C", 1, mc=9e9), w("D", 1, bt=None)])
-    assert [x["t"] for x in r] == [x["t"] for x in rows]
-    assert R.miejsce(r, rows[9])["co"] == "kup" and R.miejsce(r, rows[10])["co"] == "nie"
-    assert R.miejsce(r, rows[29], True)["co"] == "trzymaj" and R.miejsce(r, rows[30], True)["co"] == "sprzedaj"
-    m4 = R.zmiana_miejsca([w("A", 0.03, kt4=0.01), w("B", 0.02, kt4=0.02), w("C", 0.01), w("D", 0.04, kt4=0.05, bt=2)])
-    assert m4 == {"B": 1, "A": 2}
-    assert R.miejsce(r, w("Z", 0.0495))["m"] == 2                      # spółka spoza skanu
-    assert "beta" in R.miejsce(r, w("B", 1, bt=2), True)["opis"] and "USA" in R.miejsce(r, w("E", 1, usa=False))["opis"]
-    assert R.warunek(w("X.WA", 1, mc=1e8, usa=False)) == ""            # GPW bez progu wielkości
-
-
-def test_udzial():
-    assert R.udzial([seria(60)])["u"] == 1
-    s = seria(60)
-    s["c"] = [100 if int(d[5:7]) % 2 else 150 for d in s["d"]]
-    x = R.udzial([s])
-    assert x["u"] == pytest.approx(0.25 / x["zm"]) and x["u"] < 0.3
+def test_ocena_i_ranking():
+    c = [10 * 1.01 ** i for i in range(259)]
+    o = R.tydzien(c, 260)
+    assert o["n"] == 259 and o["ok"] == 1 and o["czas"] == 1 and o["rok"] == pytest.approx(1.01 ** (365.25 / 7) - 1)
+    assert o["kanal"] == pytest.approx(2 * statistics.pstdev([math.log(1.01) * i for i in range(o["km"])])) and R.tydzien(c, 104)["km"] == 31      # odchylenie samej prostej z 30 % zakresu
+    assert R.tydzien(c[:100], 260) is None and R.powod(R.tydzien(c[::-1], 30)) == "prosta opada"
+    m = R.miesiac([None] + [10 * 1.02 ** i for i in range(80)])
+    assert m["od"] == 1 and m["rok"] == pytest.approx(1.02 ** 12 - 1) and m["kanal"] == pytest.approx(2 * statistics.pstdev([math.log(1.02) * i for i in range(36)]))
+    skacze = R.miesiac([10 * 1.02 ** i * (1.6 if i % 2 else 1 / 1.6) for i in range(80)])
+    assert skacze["kanal"] == pytest.approx(m["kanal"], rel=0.05) and not skacze["ok"] and "w kanale tylko" in R.powod(skacze)      # skoki nie poszerzają kanału
+    stara = [100.0] * 200 + [100 * 1.02 ** i for i in range(121)]
+    assert R.miesiac(stara)["od"] == 200 and R.miesiac(stara)["rok"] == pytest.approx(m["rok"]) and R.miesiac(stara, None)["rok"] < 0.2
+    assert R.miesiac([1.0] * 36) is None and R.miesiac([]) is None
+    assert set(R.oceny(c, stara)) == set(R.Z_NAZWA) and set(R.oceny(c[:60], [])) == {"52", "30"}
+    rows = [{"t": f"T{i}", "z": R.oceny([10 * (1.02 - i / 1000) ** k for k in range(40)], [])} for i in range(15)] + [{"t": "X", "pula": False, "z": R.oceny([1.1 ** k for k in range(40)], [])}, {"t": "S", "z": R.oceny([10 * 1.02 ** i * (1.6 if i % 2 else 1 / 1.6) for i in range(40)], [])}]
+    dobre, reszta = R.ranking(rows, "30")
+    assert [w["t"] for w in dobre] == [f"T{i}" for i in range(15)] and [w["t"] for w in reszta] == ["S"] and R.ranking(rows, "10l") == ([], [])
+    oc = {t: R.ocena_rankingu(rows, "30", t) for t in ("T9", "T10", "X", "S", "NOWA")}
+    assert [x["co"] for x in oc.values()] == ["dobrze", "slabo", "slabo", "slabo", "brak"] and oc["T9"]["opis"].startswith("miejsce 10 ")
+    assert R.ocena_rankingu(rows, None, "T1")["co"] == "brak" and R.ocena_rankingu([], "30", "T1")["co"] == "brak"      # dawna lista albo brak rankingu: bez rady „sprzedaj”
 
 
 def test_symbol():
@@ -153,7 +137,7 @@ def strona(od, razem=855, mc="20B"):
 
 
 def test_kandydaci():
-    k = dane.kandydaci(get=lambda u, params, **q: strona(params["r"]), pauza=0, log=lambda m: None)
+    k = dane.kandydaci(get=lambda u, params, **q: strona(params["r"]), pauza=0, ile=120, log=lambda m: None)
     assert len(k) == 120 and k[0] == {"t": "T1", "n": "Firma 1", "s": None, "mc": 2e10}
     for zla in (strona(1, 9000), strona(1, mc="2B"), Odp("<html></html>")):
         with pytest.raises(ValueError):
@@ -166,64 +150,44 @@ def test_parse_karta():
     assert k == {"mc": pytest.approx(412.19e9), "marza_op": pytest.approx(0.0344), "wzrost_przych": pytest.approx(-0.3925), "sektor": "Technology", "nazwa": "Firma Inc", "prognozy": {"zysk1": pytest.approx(0.2006), "zrodlo": "Finviz"}}
 
 
-def skan(n=60, odwrotnie=False, bez=0):
-    k = [{"t": f"T{i}", "n": f"Firma {i}", "s": None, "mc": 2e10} for i in range(n)]
-    px = {f"T{i}": seria(200, 0.02 - (n - i if odwrotnie else i) / 10000) for i in range(n - bez)} | {"SPY": seria(200, c=[100 + i % 13 for i in range(200)])}
-    return dict(kand=lambda **q: k, tyg=lambda t, **q: {x: px[x] for x in t if x in px}, log=lambda m: None)
+def _px(c):
+    return {**seria(len(c), c=c), "obrot": 1e6}
 
 
-def test_lista():
-    d = dane.lista(**skan())
-    assert [x["t"] for x in R.ranking(d["rows"])[:3]] == ["T0", "T1", "T2"] and d["udzial"]["u"] == 1 and d["rynek"] is not None
-    for zly in (skan(odwrotnie=True), skan(bez=30)):
-        with pytest.raises(ValueError):
-            dane.lista(**zly)
+def _mies(c):
+    return {"od": "2016-07", "c": c}
+
+
+def skan(n=45, bez=0):
+    """USA: im wyższy numer, tym wolniejszy wzrost; T0 skacze poza kanał w miesiącach."""
+    k = [{"t": f"T{i}", "n": f"Firma {i}", "s": None, "mc": 2e11} for i in range(n)]
+    px = {f"T{i}": _px([100 * (1.02 - i / 10000) ** q for q in range(259)]) for i in range(n - bez)} | {"SPY": seria(259, c=[100 + i % 13 for i in range(259)])}
+    h = {f"T{i}": _mies([round(10 * math.exp((0.03 - 0.0004 * i) * m + (1.6 if i == 0 else 0.05) * (m % 2)), 6) for m in range(120)]) for i in range(n - bez)}
+    inne = {"od": "2016-07", "c": [10 * 1.001 ** i for i in range(120)]}
+    return dict(kand=lambda **q: k, tyg=lambda t, **q: {x: px.get(x) or px["T5"] for x in t if x in px or not x.startswith("T")}, mies=lambda t, **q: {x: h.get(x) or inne for x in t if x in h or not x.startswith("T")})
 
 
 def skan_gpw(n=40):
     k = [{"t": f"F{i}.WA", "n": f"Firma {i}", "s": None, "mc": None} for i in range(n)]
-    px = {x["t"]: {**seria(200, 0.02 - i / 10000), "obrot": 1e6 if i else 1e4} for i, x in enumerate(k)}
+    px = {x["t"]: {**_px([100 * (1.02 - i / 10000) ** q for q in range(200)]), "obrot": 1e6 if i else 1e4} for i, x in enumerate(k)}
     px["F1.WA"] = {q: v[:-3] if isinstance(v, list) else v for q, v in px["F1.WA"].items()}   # zawieszona: brak notowań w ostatnich tygodniach
-    return dict(kand=lambda **q: k, tyg=lambda t, **q: {x: px[x] for x in t}, wig=seria(200, c=[100 + i % 13 for i in range(200)]))
+    return dict(kand=lambda **q: k, tyg=lambda t, **q: {x: px[x] for x in t}, mies=lambda t, **q: {x: _mies([5.0] * 20 + [5 * 1.01 ** i for i in range(100)]) for x in t}, wig=seria(200, c=[100 + i % 13 for i in range(200)]))
+
+
+def test_lista():
+    d = dane.lista([{"t": "OBCA", "n": "Moja", "mc": 1e9}], log=lambda m: None, **skan())
+    assert d["ile"] == 45 and len(d["rows"]) == 46 and d["mies"] == "2026-06" and d["rynek"] is not None and set(d["rows"][1]["z"]) == set(R.Z_NAZWA)
+    assert [x["t"] for x in R.ranking(d["rows"], "10l")[0][:3]] == ["T1", "T2", "T3"] and [x["t"] for x in R.ranking(d["rows"], "10l")[1]] == ["T0"]      # T0 skacze, więc bez miejsca
+    assert R.ranking(d["rows"], "30")[0][0]["t"] == "T0" and not d["rows"][45]["pula"] and "OBCA" not in {x["t"] for x in R.ranking(d["rows"], "30")[0]}
+    assert all(30 <= len(o["mini"]) <= 130 for o in d["rows"][1]["z"].values())
+    with pytest.raises(ValueError, match="Yahoo"):
+        dane.lista(log=lambda m: None, **skan(bez=10))
 
 
 def test_lista_gpw():
-    q = skan_gpw()
-    d = dane.lista(log=lambda m: None, **q)
-    assert [x["t"] for x in R.ranking(d["rows"])[:2]] == ["F0.WA", "F2.WA"] and d["rynek"] is not None
-    q["wig"] = {a: b[:-1] for a, b in q["wig"].items()}
-    with pytest.raises(ValueError, match="WIG"):
-        dane.lista(log=lambda m: None, **q)
-
-
-def skan_lata(n=45):
-    k = [{"t": f"T{i}", "n": f"Firma {i}", "s": None, "mc": 2e11} for i in range(n)]
-    def c(i):   # im wyższy numer, tym wolniejszy wzrost; T0 skacze poza kanał, T44 urosła tylko w jednym roku
-        if i == 44:
-            return [10.0] * 100 + [10 * 1.1 ** m for m in range(1, 11)] + [10 * 1.1 ** 10] * 10
-        return [round(10 * math.exp((0.03 - 0.0004 * i) * m + (1.6 if i == 0 else 0.05) * (m % 2)), 6) for m in range(120)]
-    h = {f"T{i}": {"od": "2016-07", "c": c(i)} for i in range(n)}
-    return dict(kand=lambda **q: k, mies=lambda t, **q: {x: h[x] for x in t if x in h})
-
-
-def test_dlugi():
-    o = R.dlugi([None] + [10 * 1.02 ** i for i in range(80)])
-    assert o["rok"] == pytest.approx(1.02 ** 12 - 1) and o["bez"] == pytest.approx(o["rok"]) and o["czas"] == 1 and o["kanal"] == pytest.approx(2 * statistics.pstdev([math.log(1.02) * i for i in range(36)]))
-    skacze = R.dlugi([10 * 1.02 ** i * (1.6 if i % 2 else 1 / 1.6) for i in range(80)])
-    assert skacze["kanal"] == pytest.approx(o["kanal"], rel=0.05) and skacze["czas"] < 0.1 and skacze["pkt"] is None      # skoki nie poszerzają kanału
-    stara = [100.0] * 200 + [100 * 1.02 ** i for i in range(121)]
-    assert R.dlugi(stara)["rok"] == pytest.approx(o["rok"]) and R.dlugi(stara, None)["rok"] < 0.2
-    assert R.dlugi([1.0] * 36) is None and R.dlugi([]) is None
-
-
-def test_lista_lata():
-    d = dane.lista_lata([{"t": "T44", "n": "Moja"}], log=lambda m: None, **skan_lata())
-    r = R.ranking_lata(d["rows"])
-    assert [x["t"] for x in r[:3]] == ["T1", "T2", "T3"] and d["ile"] == 45 and d["spelnia"] == 43 and d["mies"] == "2026-06" and len(d["rows"]) == 31
-    assert next(x for x in d["rows"] if x["t"] == "T44")["pkt"] is None            # jednorazowy strzał
-    assert R.ocena_lata(r, "T1")["co"] == "dobrze" and R.ocena_lata(r, "T30")["co"] == "slabo" and R.ocena_lata([], "T1")["co"] == "brak"
-    with pytest.raises(ValueError):
-        dane.lista_lata(log=lambda m: None, **skan_lata(20))
+    d = dane.lista(log=lambda m: None, **skan_gpw())
+    assert [x["t"] for x in R.ranking(d["rows"], "30")[0][:2]] == ["F0.WA", "F2.WA"] and d["rows"][0]["maly_obrot"] and not d["rows"][2]["maly_obrot"]
+    assert set(d["rows"][1]["z"]) == {"max", "10l"} and "260" not in d["rows"][2]["z"]
 
 
 def test_najwieksze():
@@ -265,11 +229,7 @@ class Zrodlo:
 
     @staticmethod
     def lista(moje, log, postep, wig=None):
-        return dane.lista(moje, log=log, **(skan_gpw() if wig else {x: v for x, v in skan().items() if x != "log"}))
-
-    @staticmethod
-    def lista_lata(moje, log, postep):
-        return dane.lista_lata(moje, log=log, postep=postep, **skan_lata())
+        return dane.lista(moje, log=log, postep=postep, **(skan_gpw() if wig else skan()))
 
     def wig_dzienny(self, stare):
         if not self.siec:
@@ -313,26 +273,32 @@ def pobierz(a, r):
 
 def test_api(api):
     s = api.stan()
-    assert not s["zadanie"]["blad"] and [x["m"] for x in s["rows"]] == list(range(1, 31))
-    k = api.karta("t0")
-    assert k["miejsce"]["m"] == 1 and {len(v) for q, v in k["kurs"].items() if q != "indeksy"} == {200}
+    assert not s["zadanie"]["blad"] and s["z"] == "10l" and [x["m"] for x in s["rows"]] == [*range(1, 31), None] and s["spelnia"] == 44
+    assert s["rows"][0]["t"] == "T1" and s["rows"][0]["co"] == "kup" and s["rows"][10]["co"] == "rezerwa" and s["rows"][-1]["co"] == "nie" and "w kanale tylko" in s["rows"][-1]["opis"]
+    assert api.stan("USA", "30")["rows"][0]["t"] == "T0" and api.stan("USA", "30")["rows"][0]["n"] == "Firma 0" and api.stan("USA", "zly")["z"] == "10l"      # inny zakres = inna kolejność
+    k = api.karta("t1")
+    assert k["miejsca"]["10l"] == 1 and k["miejsca"]["30"] == 2 and set(k["z"]) == {"max", "10l", "104", "52", "30"} and k["mies"]["od"] == "2016-07" and {len(k["kurs"][q]) for q in "xc"} == {200}
     ind = k["kurs"]["indeksy"]
     assert ind["QQQ"][0] == 100 and ind["QQQ"][-1] is None and ind["SPY"][-1] == 100 + 199 % 13
-    assert "2 lata" in k["prompt"] and "wynik wobec S&P 500" in k["prompt"] and "sentyment" in k["prompt"] and k["rozrzut"]["zle"] == -25
+    assert "2 lata" in k["prompt"] and "wynik wobec S&P 500" in k["prompt"] and "sentyment" in k["prompt"] and "miejsce 1 w moim rankingu" in k["prompt"] and k["rozrzut"]["zle"] == -25
     assert "ocena_wzrostu" in k["prompt"] and "Firma" in k["prompt"] and "None" not in k["prompt"]
-    api.zapisz({"t": "T0", "mam": True, "nazwa": "Firma"})
-    api.zapisz({"t": "T45", "mam": True})                           # poza pierwszą 30 = własna, więc lista jej nie wypomina
-    assert "T45" not in {x["t"] for x in api.stan()["rows"]} and api.karta("T45")["wpis"]["grupa"] == "wlasna"
-    api.zapisz({"t": "T45", "grupa": "lista"})
-    api.dodaj_analize({"t": "T0", "tekst": json.dumps(ODP)})
-    api.dodaj_analize({"t": "T0", "tekst": json.dumps({**ODP, "ocena_wzrostu": 2})})
+    assert api.karta("OBCA")["miejsca"] == {}
+    assert api.zapisz({"t": "T1", "mam": True, "nazwa": "Firma"})["zakres"] == "10l"
+    assert api.zapisz({"t": "T40", "mam": True})["grupa"] == "wlasna"                  # poza pierwszą 10 = własna, więc ranking jej nie wypomina
+    assert api.zapisz({"t": "T0", "mam": True, "zakres": "30"})["zakres"] == "30"       # kupiona według rankingu z 30 tygodni
     r = {x["t"]: x for x in api.stan()["rows"]}
-    assert r["T0"]["ocena"] == 2 and r["T0"]["co"] == "trzymaj" and r["T45"]["co"] == "sprzedaj"
-    assert len(api.karta("T0")["wpis"]["analizy"]) == 1
-    assert api.zapisz({"t": "T0", "ocena": 5})["ocena"] == 5 and api.stan()["rows"][0]["ocena"] == 5
-    assert api.usun_analize({"t": "T0", "model": "Test"})["analizy"] == []
+    assert r["T1"]["co"] == "trzymaj" and "T40" not in r and r["T0"]["co"] == "nie" and {x["t"]: x for x in api.stan("USA", "30")["rows"]}["T0"]["co"] == "trzymaj"
+    api.zapisz({"t": "T40", "grupa": "lista:10l"})
+    api.dodaj_analize({"t": "T1", "tekst": json.dumps(ODP)})
+    api.dodaj_analize({"t": "T1", "tekst": json.dumps({**ODP, "ocena_wzrostu": 2})})
+    r = {x["t"]: x for x in api.stan()["rows"]}
+    assert r["T1"]["ocena"] == 2 and r["T40"]["co"] == "sprzedaj" and r["T40"]["m"] == 40
+    assert api.karta("T1")["stan"]["co"] == "dobrze" and api.karta("T40")["stan"]["co"] == "slabo"
+    assert len(api.karta("T1")["wpis"]["analizy"]) == 1
+    assert api.zapisz({"t": "T1", "ocena": 5})["ocena"] == 5 and api.stan()["rows"][0]["ocena"] == 5
+    assert api.usun_analize({"t": "T1", "model": "Test"})["analizy"] == []
     api.zrodlo.siec = False
-    assert api.karta("T0", odswiez=True)["stare"]
+    assert api.karta("T1", odswiez=True)["stare"]
     with pytest.raises(OSError):
         api.karta("NOWA")
     with pytest.raises(ValueError):
@@ -342,39 +308,20 @@ def test_api(api):
 def test_api_gpw(api):
     pobierz(api, "GPW")
     s = api.stan("GPW")
-    assert not s["zadanie"]["blad"] and s["rows"][0]["t"] == "F0.WA" and s["rows"][0]["maly_obrot"] and not s["rows"][1]["maly_obrot"]
-    assert api.stan()["rows"][0]["t"] == "T0"                       # listy są osobne
+    assert not s["zadanie"]["blad"] and s["z"] == "30" and s["rows"][0]["t"] == "F0.WA" and s["rows"][0]["maly_obrot"] and not s["rows"][1]["maly_obrot"]
+    assert api.stan()["rows"][0]["t"] == "T1"                       # rankingi są osobne
     k = api.karta("F2.WA")
-    assert list(k["kurs"]["indeksy"]) == ["WIG"] and k["miejsce"]["m"] == 2 and "do WIG" in k["prompt"]
-    api.zapisz({"t": "T0", "mam": True})
-    for i in range(2, 12):
-        api.zapisz({"t": f"F{i}.WA", "mam": True})
-    assert len(api.stan("GPW")["brak_szt"]) == 10 and api.stan("GPW")["rows"][1]["poz"] is None
-    for i in range(2, 12):
-        api.zapisz({"t": f"F{i}.WA", "szt": 100 if i == 2 else 10})
-    s = api.stan("GPW")
-    r = {x["t"]: x for x in s["rows"]}
-    assert s["brak_szt"] == [] and r["F2.WA"]["poz"]["szt"] > 50 and r["F3.WA"]["poz"]["szt"] == 0
-    assert api.karta("F2.WA")["poz"] == r["F2.WA"]["poz"] and api.stan()["brak_szt"] == ["T0"]
-    assert api.zapisz({"t": "F2.WA", "szt": None})["szt"] is None
+    assert list(k["kurs"]["indeksy"]) == ["WIG"] and k["miejsca"]["30"] == 2 and "do WIG" in k["prompt"]
+    assert api.zapisz({"t": "F2.WA", "mam": True, "szt": 3})["zakres"] == "30" and api.zapisz({"t": "F2.WA", "szt": None})["szt"] is None
 
 
-def test_api_lata(api):
-    assert api.stan("LATA")["data"] is None
-    for t in ("T1", "T44"):
-        api.zapisz({"t": t, "mam": True, "szt": 1})
-        assert api.zapisz({"t": t, "grupa": "lata"})["grupa"] == "lata"
-    pobierz(api, "LATA")
-    s = api.stan("LATA")
-    r = {x["t"]: x for x in s["rows"]}
-    assert not s["zadanie"]["blad"] and len(s["rows"]) == 31 and r["T2"]["co"] == "kup" and r["T1"]["co"] == "trzymaj" and r["T20"]["co"] == "nie" and r["T44"]["co"] == "sprzedaj"
-    assert "T44" not in {x["t"] for x in api.stan()["rows"]}         # na lata = poza zasadami listy 30 tygodni
-    p = {x["t"]: x for x in api.portfel()["rows"]}
-    assert p["T1"]["gr"] == "lata" and p["T1"]["stan"]["co"] == "dobrze" and p["T1"]["stan"]["opis"].startswith("miejsce 1 ") and p["T44"]["stan"]["co"] == "slabo"
-    k = api.karta("T1")
-    assert k["stan"]["opis"].startswith("miejsce 1") and k["lata_linia"]["10"]["czas"] == 1 and "cala" in k["lata_linia"] and k["lata_miejsce"] == 1
-    api.store.save_cache("lista_lata", {"data": "2026-12-31", "rows": [{"t": "X", "pkt": 30, "czesc": 1}]})      # zapis poprzedniej wersji
-    assert api.stan("LATA")["data"] is None
+def test_zapisy_starszej_wersji(api):
+    api.store.save_cache("spolki", {"T1": {"mam": True, "grupa": "lata"}, "T2": {"mam": True, "grupa": "lista"}, "T3": {"mam": True}})
+    assert api.karta("T1")["wpis"]["zakres"] == "10l" and api.karta("T1")["stan"]["co"] == "dobrze"          # „na lata” = ranking z 10 lat
+    p = {x["t"]: x["stan"] for x in api.portfel()["rows"]}
+    assert p["T2"]["co"] == p["T3"]["co"] == "brak" and "dawnej listy" in p["T2"]["opis"]                     # dawna lista z 30 tygodni: bez rady „sprzedaj”
+    api.store.save_cache("lista", {"data": "2026-12-01", "rows": [{"t": "T1", "kt": 0.01}]})
+    assert api.stan()["data"] is None and api.karta("T1")["miejsca"] == {}
 
 
 def test_karta_ze_starej_wersji(api):
@@ -413,13 +360,13 @@ def test_portfel(api):
     assert api.portfel()["rows"] == []
     assert api.dodaj_pozycje({"t": "t50", "szt": 10, "koszt": 50}) == {"t": "T50", "nazwa": "T50 Inc"}
     api.dodaj_pozycje({"t": "VWCE.DE", "szt": 5})
-    api.zapisz({"t": "T0", "mam": True, "szt": 1})                  # z karty, z pierwszej 30 = według listy
+    api.zapisz({"t": "T1", "mam": True, "szt": 1})                  # z karty, z pierwszej 10 = według rankingu
     p = api.portfel()
     r = {x["t"]: x for x in p["rows"]}
-    assert (r["T50"]["gr"], r["VWCE.DE"]["gr"], r["T0"]["gr"]) == ("wlasna", "etf", "lista")
+    assert (r["T50"]["gr"], r["VWCE.DE"]["gr"], r["T1"]["gr"]) == ("wlasna", "etf", "lista")
     assert r["T50"]["wart"] == 4000 and r["VWCE.DE"]["wart"] == 2000 and p["razem"] == 6400 and r["T50"]["u"] == 0.625 and r["T50"]["zysk"] == 1 and p["zysk"] == 2000
-    assert "m" not in r["T50"] and r["T50"]["stan"]["co"] == "dobrze" and r["T0"]["m"]["co"] == "trzymaj" and r["T50"]["prognozy"]["zysk1"] == 0.2
-    assert not [x for x in api.stan()["rows"] if x["t"] == "T50"] and api.stan()["brak_szt"] == []
+    assert r["T50"]["stan"]["co"] == "dobrze" and r["T1"]["stan"]["opis"].startswith("miejsce 1 ") and r["T50"]["prognozy"]["zysk1"] == 0.2
+    assert not [x for x in api.stan()["rows"] if x["t"] == "T50"]
     for t in ("T51", "T52", "T53"):
         api.dodaj_pozycje({"t": t, "szt": 1})
     r = {x["t"]: x for x in api.portfel()["rows"]}

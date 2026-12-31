@@ -1,14 +1,11 @@
-"""Rachunki listy: linia regresji z 30 tygodni, beta, część w akcjach, zbyt duże pozycje. Bez sieci. Te same wzory co strona Fundamenta (momentum/metoda.py, docs/js/kat.js)."""
+"""Rachunki programu: rankingi (prosta regresji, kanał, punkty w każdym zakresie czasu), linie, beta, zbyt duże pozycje. Bez sieci. Ten sam wzór co strona Fundamenta (momentum/na_lata.py, docs/js/nalata.js)."""
 import datetime as dt
 import math
 
 TYG = 30              # linia z tylu ostatnich tygodni
-KUP, TRZYMAJ = 10, 30
-BETA_MAX, MC_MIN = 2.0, 1e10
-BETA_MIN_MIES = 24    # krócej notowana spółka nie ma bety i odpada
-ZMIENNOSC = 0.25
+KUP, POKAZ = 10, 30    # pierwsza dziesiątka do kupienia; tyle miejsc pokazujemy
+BETA_MIN_MIES = 24    # krócej notowana spółka nie ma bety
 NADMIAR = 2           # pozycja za duża, gdy jest warta ponad 2 × tyle, ile wypada po równo (przy 10 spółkach 20 %)
-NERWY = {"USA": (1.08, 1.62), "GPW": (1.0, 1.44)}   # granice spokojna / zwykła / nerwowa: trzecie części wszystkich spółek w teście 2010–2026
 ZAKRESY = (30, 52, 104, 260)
 ZAKRES_NAZWA = {30: "30 tygodni", 52: "1 rok", 104: "2 lata", 260: "5 lat"}
 # % przypadków, w których kurs był wyżej po 6 i 12 miesiącach (etap 236: USA od 10 mld USD ze spółkami wycofanymi i GPW, 2008–2026)
@@ -18,9 +15,11 @@ SZANSA = {"USA": {"zwykle": (61, 64), "góra": (63, 64), "krótka góra": (60, 6
 ROZRZUT = {"USA": ((0.025, -25, 8, 40, 23), (0.035, -25, 8, 41, 25), (0.045, -29, 8, 49, 30), (0.06, -32, 12, 64, 33), (9, -39, 21, 96, 34)),
            "GPW": ((0.035, -27, 6, 56, 27), (0.045, -33, 8, 64, 33), (0.06, -37, 10, 88, 37), (9, -38, 18, 137, 41)),
            "ETF": ((9, -13, 10, 28, 9),)}
-# lista „na lata” (zasada użytkownika, research etapy 255–258, ten sam rachunek co momentum/na_lata.py na stronie): 100 największych spółek z USA, prosta z 10 lat,
-# kanał = prosta ± 2 × odchylenie standardowe samej prostej z 36 miesięcy, w kanale ponad 80 % czasu i dziś; punkty = ile prosta rośnie na rok × udział czasu w kanale
-PULA_LATA, OKNO, MIN_MIES, KANAL, KANAL_MIES, CZAS = 100, 120, 36, 2.0, 36, 0.8
+# rankingi (zasada użytkownika, research etapy 255–260): w każdym zakresie prosta regresji, kanał = prosta ± 2 × odchylenie standardowe samej prostej z 30 % zakresu (10 lat: 36 miesięcy),
+# warunki: prosta rośnie, w kanale ponad 80 % czasu i dziś; punkty = ile prosta rośnie na rok × udział czasu w kanale
+PULA_USA, OKNO, MIN_MIES, KANAL, KANAL_MIES, CZAS = 100, 120, 36, 2.0, 36, 0.8
+Z_NAZWA = {"max": "cała historia", "10l": "10 lat", "260": "5 lat", "104": "2 lata", "52": "1 rok", "30": "30 tygodni"}
+Z_START = {"USA": "10l", "GPW": "30"}   # zakresy, które w teście działały najlepiej (etap 260)
 OBROT_MIN = 5e5       # GPW: mniejszy obrót tygodniowy (mediana z pół roku, zł) = ostrzeżenie
 
 
@@ -30,9 +29,12 @@ def zamkniete(d, today=None):
     return sum(1 for x in d if dt.date.fromisoformat(x) + dt.timedelta(days=5) <= today)
 
 
+def _kanal(b, km):
+    return KANAL * abs(b) * math.sqrt((km ** 2 - 1) / 12)   # 2 × odchylenie standardowe km kolejnych punktów prostej o nachyleniu b
+
+
 def linia(c, n=TYG):
-    """Linia najmniejszych kwadratów na logarytmie kursu z n (30) tygodni: {v: wartości, kat: wzrost na tydzień, z: kurs względem końca linii,
-    kanal: połowa szerokości kanału (logarytm) = 2 × odchylenie samej prostej z km tygodni (30 % zakresu, jak 36 miesięcy z 10 lat), czas: udział tygodni w kanale, s: zwykłe odchylenie kursu od linii} albo None."""
+    """Linia najmniejszych kwadratów na logarytmie kursu z n (30) tygodni: {v: wartości, kat: wzrost na tydzień, z: kurs względem końca linii, s: zwykłe odchylenie kursu od linii} albo None."""
     c = c[-n:]
     if len(c) < n or any(not x or x <= 0 for x in c):
         return None
@@ -40,20 +42,91 @@ def linia(c, n=TYG):
     sx, sy = (n - 1) / 2, sum(y) / n
     b = sum((i - sx) * (v - sy) for i, v in enumerate(y)) / sum((i - sx) ** 2 for i in range(n))
     v = [math.exp(sy + b * (i - sx)) for i in range(n)]
-    reszta = sum((q - math.log(x)) ** 2 for q, x in zip(y, v))
-    km = round(0.3 * n)
-    kanal = 2 * abs(b) * math.sqrt((km * km - 1) / 12)
-    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(reszta / n), "kanal": kanal, "km": km, "czas": sum(abs(q - math.log(x)) <= kanal for q, x in zip(y, v)) / n}
+    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(sum((q - math.log(x)) ** 2 for q, x in zip(y, v)) / n)}
+
+
+def tydzien(c, z):
+    """Ocena z `z` ostatnich tygodni (5 lat to czasem 259 zamkniętych tygodni) → {n, rok, odl, kanal, km, czas, ok, v0, v1} albo None (za krótka historia)."""
+    n = min(z, len(c)) if len(c) >= 0.96 * z else z
+    c = c[-n:]
+    if len(c) < n or any(not x or x <= 0 for x in c):
+        return None
+    y = [math.log(x) for x in c]
+    sx, my = (n - 1) / 2, sum(y) / n
+    b = sum((i - sx) * (v - my) for i, v in enumerate(y)) / sum((i - sx) ** 2 for i in range(n))
+    e = [v - my - b * (i - sx) for i, v in enumerate(y)]
+    km = int(0.3 * n + 0.5)
+    kanal = _kanal(b, km)
+    czas = sum(abs(v) <= kanal for v in e) / n
+    return {"n": n, "rok": math.exp(365.25 / 7 * b) - 1, "odl": math.exp(e[-1]) - 1, "kanal": kanal, "km": km, "czas": czas,
+            "ok": int(b > 0 and czas > CZAS and abs(e[-1]) <= kanal), "v0": math.exp(my - b * sx), "v1": math.exp(my + b * sx)}
+
+
+def miesiac(c, okno=OKNO):
+    """To samo z miesięcy: `c` = zamknięcia od debiutu (None = brak), `okno` = ile miesięcy bierze prosta (None = cała historia) → {od: ile miesięcy pominięto, rok, odl, kanal, km, czas, ok, v0, v1} albo None (krócej niż 3 lata)."""
+    y = [math.log(x) if x and x > 0 else None for x in c]
+    od = next((i for i, v in enumerate(y) if v is not None), len(y))
+    if okno:
+        od = next((i for i in range(max(od, len(y) - okno - 1), len(y)) if y[i] is not None), len(y))
+    y = y[od:]
+    n, i = len(y), [k for k, v in enumerate(y) if v is not None]
+    m = len(i)
+    if n < MIN_MIES + 1 or y[-1] is None or m < MIN_MIES:
+        return None
+    mx, my = sum(i) / m, sum(y[k] for k in i) / m
+    b = sum((k - mx) * (y[k] - my) for k in i) / sum((k - mx) ** 2 for k in i)
+    e = {k: y[k] - my - b * (k - mx) for k in i}
+    km = KANAL_MIES if okno else max(KANAL_MIES, int(0.3 * (n - 1) + 0.5))
+    kanal = _kanal(b, km)
+    czas = sum(abs(v) <= kanal for v in e.values()) / m
+    return {"od": od, "rok": math.exp(12 * b) - 1, "odl": math.exp(e[n - 1]) - 1, "kanal": kanal, "km": km, "czas": czas,
+            "ok": int(b > 0 and czas > CZAS and abs(e[n - 1]) <= kanal), "v0": math.exp(my - b * mx), "v1": math.exp(my + b * (n - 1 - mx))}
+
+
+def oceny(tyg, mies):
+    """Oceny we wszystkich zakresach, na które starcza historii: {zakres: ocena z `pkt`}. `tyg` = tygodniowe, `mies` = miesięczne zamknięcia."""
+    o = {"max": miesiac(mies or [], None), "10l": miesiac(mies or []), **{z: tydzien(tyg or [], int(z)) for z in ("260", "104", "52", "30")}}
+    return {z: {**x, "pkt": max(0.0, 100 * x["rok"] * x["czas"])} for z, x in o.items() if x}
+
+
+def powod(o):
+    """Dlaczego spółka nie spełnia warunków w danym zakresie ("" = spełnia)."""
+    if not o:
+        return "za krótko na giełdzie"
+    if o["ok"]:
+        return ""
+    return "prosta opada" if o["rok"] <= 0 else f"w kanale tylko {math.floor(o['czas'] * 100 + 1e-9)} % czasu" if o["czas"] <= CZAS else f"kurs dziś {'nad' if o['odl'] > 0 else 'pod'} kanałem"
+
+
+def ranking(rows, z):
+    """(spełniające warunki, rosnące bez warunków) w zakresie `z`, obie listy od największej liczby punktów; tylko spółki z puli rynku."""
+    r = sorted((w for w in rows if w.get("pula", True) and (w["z"].get(z) or {}).get("rok", 0) > 0), key=lambda w: -w["z"][z]["pkt"])
+    return [w for w in r if w["z"][z]["ok"]], [w for w in r if not w["z"][z]["ok"]]
+
+
+def ocena_rankingu(rows, z, t):
+    """Spółka trzymana według rankingu w zakresie `z`: zostaje, dopóki jest w pierwszej 10; sprawdzamy co 3 miesiące."""
+    if z not in Z_NAZWA:
+        return {"co": "brak", "opis": "kupiona według dawnej listy z 30 tygodni, której już nie ma: wybierz nowe zasady"}
+    if not rows:
+        return {"co": "brak", "opis": "pobierz ranking, żeby ocenić"}
+    m = next((i + 1 for i, w in enumerate(ranking(rows, z)[0]) if w["t"] == t), None)
+    if m:
+        return {"co": "dobrze", "opis": f"miejsce {m} ({Z_NAZWA[z]})"} if m <= KUP else {"co": "slabo", "opis": f"miejsce {m} ({Z_NAZWA[z]}), poza pierwszą 10: sprzedaj przy przeglądzie"}
+    w = next((w for w in rows if w["t"] == t), None)
+    if not w:
+        return {"co": "brak", "opis": "dodana po pobraniu rankingu: pobierz go jeszcze raz"}
+    return {"co": "slabo", "opis": f"{powod(w['z'].get(z)) if w.get('pula', True) else 'poza 100 największymi spółkami' if not t.endswith('.WA') else 'wypadła z WIG20, mWIG40 i sWIG80'} ({Z_NAZWA[z]}): sprzedaj przy przeglądzie"}
 
 
 def linie(c):
-    """Linie z 30 tygodni, 1 roku, 2 i 5 lat (tylko te, na które starcza historii): [{w: zakres, n: tygodni, kat, razem: wzrost linii przez cały zakres, z, s, v0, v1}]."""
+    """Linie z 30 tygodni, 1 roku, 2 i 5 lat (tylko te, na które starcza historii): [{w: zakres, n: tygodni, kat, razem: wzrost linii przez cały zakres, z, s}]."""
     o = []
     for w in ZAKRESY:
         n = min(w, len(c)) if len(c) >= 0.96 * w else w   # 5 lat z Yahoo to czasem 259 zamkniętych tygodni
         ln = linia(c, n)
         if ln:
-            o.append({"w": w, "n": n, "kat": ln["kat"], "razem": ln["v"][-1] / ln["v"][0] - 1, "z": ln["z"], "s": ln["s"], "kanal": ln["kanal"], "km": ln["km"], "czas": ln["czas"], "v0": ln["v"][0], "v1": ln["v"][-1]})
+            o.append({"w": w, "n": n, "kat": ln["kat"], "razem": ln["v"][-1] / ln["v"][0] - 1, "z": ln["z"], "s": ln["s"]})
     return o
 
 
@@ -119,48 +192,6 @@ def sygnaly(ls, wobec, nazwa, prog):
     return o
 
 
-def dlugi(c, okno=OKNO):
-    """`c` = miesięczne zamknięcia od debiutu (None = brak), `okno` = ile miesięcy bierze prosta (None = cała historia)
-    → {lat, rok, bez, r2, odl, kanal, km, czas, pkt, v0, v1} albo None (za krótka historia). odl = kurs wobec prostej, kanal = połowa szerokości (logarytm), czas = udział miesięcy w kanale; pkt = None: nie spełnia warunków."""
-    y = [math.log(x) if x and x > 0 else None for x in c]
-    while y and y[0] is None:
-        y = y[1:]
-    lat = (len(y) - 1) / 12
-    y = y[-(okno + 1):] if okno else y
-    while y and y[0] is None:
-        y = y[1:]
-    n = len(y)
-    i = [k for k in range(n) if y[k] is not None]
-    m = len(i)
-    if n < MIN_MIES + 1 or y[-1] is None or m < MIN_MIES:
-        return None
-    mx, my = sum(i) / m, sum(y[k] for k in i) / m
-    vx, vy = sum((k - mx) ** 2 for k in i) / m, sum((y[k] - my) ** 2 for k in i) / m
-    b = sum((k - mx) * (y[k] - my) for k in i) / m / vx
-    e = {k: y[k] - my - b * (k - mx) for k in i}
-    km = KANAL_MIES if okno else max(KANAL_MIES, round(0.3 * (n - 1)))   # 10 lat: 36 miesięcy; cała historia: ta sama część zakresu (30 %)
-    kanal = KANAL * abs(b) * math.sqrt((km ** 2 - 1) / 12)   # odchylenie standardowe km kolejnych punktów prostej o nachyleniu b
-    czas = sum(abs(v) <= kanal for v in e.values()) / m
-    naj = max((y[k] - y[k - 12] for k in range(12, n) if y[k] is not None and y[k - 12] is not None), default=0.0)
-    bn = (y[-1] - y[0] - naj) / (n - 1 - 12)
-    bez = math.exp(12 * bn) - 1
-    ok = b > 0 and czas > CZAS and abs(e[n - 1]) <= kanal
-    return {"lat": lat, "rok": math.exp(12 * b) - 1, "bez": bez, "r2": b * b * vx / vy if vy > 0 else 0.0, "odl": math.exp(e[n - 1]) - 1, "kanal": kanal, "km": km, "czas": czas,
-            "pkt": 100 * (math.exp(12 * b) - 1) * czas if ok else None, "v0": math.exp(my - b * mx), "v1": math.exp(my + b * (n - 1 - mx))}
-
-
-def ranking_lata(wiersze):
-    return sorted((w for w in wiersze if w.get("pkt") is not None), key=lambda w: -w["pkt"])
-
-
-def ocena_lata(rank, t):
-    """Spółka trzymana na lata: zostaje, dopóki jest w pierwszej 10; sprawdzamy co 3 miesiące."""
-    if not rank:
-        return {"co": "brak", "opis": "pobierz listę „na lata”, żeby ocenić"}
-    m = next((i + 1 for i, w in enumerate(rank) if w["t"] == t), None)
-    return {"co": "dobrze", "opis": f"miejsce {m} na liście „na lata”"} if m and m <= KUP else {"co": "slabo", "opis": "poza pierwszą 10 listy „na lata”: sprzedaj przy przeglądzie"}
-
-
 def ocena_linii(ls, indeks, nazwa, etf=False):
     """Własna spółka albo ETF, bez miejsca na liście: {co: dobrze / uwaga / slabo, opis}. W teście (etap 235) spółki z opadającą linią albo wolniejsze od indeksu wypadały potem słabiej; ETF-ów nie testowano."""
     if not ls or ls[0]["w"] != TYG:
@@ -177,19 +208,6 @@ def ocena_linii(ls, indeks, nazwa, etf=False):
     if pod:
         return {"co": "uwaga", "opis": "linia rośnie, ale kurs jest wyjątkowo nisko pod nią"}
     return {"co": "uwaga", "opis": f"rośnie wolniej niż {nazwa}"} if wolniej else {"co": "dobrze", "opis": f"rośnie szybciej niż {nazwa}"}
-
-
-def nerwowosc(c, gpw=False):
-    """Odchylenie od linii z 30 tygodni wobec zwykłych tygodniowych ruchów tej samej spółki (74 tygodnie przed tym oknem): {x, co: spokojna / zwykła / nerwowa} albo None (za krótka historia). Tylko informacja."""
-    ln = linia(c)
-    p = c[-(TYG + 74):-TYG + 1]
-    if not ln or len(p) < 41 or any(not x or x <= 0 for x in p):
-        return None
-    r = [math.log(b / a) for a, b in zip(p, p[1:])]
-    sr = sum(r) / len(r)
-    x = ln["s"] / max(math.sqrt(sum((v - sr) ** 2 for v in r) / len(r)), 0.004)
-    a, b = NERWY["GPW" if gpw else "USA"]
-    return {"x": x, "co": "spokojna" if x <= a else "zwykła" if x <= b else "nerwowa"}
 
 
 def miesiace(d, c):
@@ -216,58 +234,11 @@ def wyrownaj(d, s):
     return [m.get(x) for x in d]
 
 
-def udzial(serie):
-    """Jaka część pieniędzy w akcjach: 25 % ÷ roczna zmienność pierwszej dziesiątki z 6 miesięcy, najwyżej 100 %."""
-    m = [miesiace(s["d"], s["c"]) for s in serie]
-    k = sorted({x for q in m for x in q})[-7:]
-    r = []
-    for p, q in zip(k, k[1:]):
-        z = [x[q] / x[p] - 1 for x in m if p in x and q in x]
-        if z:
-            r.append(sum(z) / len(z))
-    if len(r) < 6:
-        return None
-    sr = sum(r) / len(r)
-    zm = math.sqrt(sum((x - sr) ** 2 for x in r) / len(r) * 12)
-    return {"zm": zm, "u": min(1.0, ZMIENNOSC / zm) if zm else 1.0}
-
-
 def rynek(indeks):
     """Indeks (SPY albo WIG) wobec średniej z 10 miesięcy — tylko ostrzeżenie."""
     m = miesiace(indeks["d"], indeks["c"])
     v = [m[k] for k in sorted(m)[-10:]]
     return v[-1] / (sum(v) / 10) - 1 if len(v) == 10 else None
-
-
-def warunek(w):
-    """Dlaczego spółka nie może być na liście ("" = spełnia warunki)."""
-    gpw = w["t"].endswith(".WA")   # GPW: WIG20 + mWIG40 + sWIG80, bez progu wielkości
-    if w.get("usa") is False and not gpw:
-        return "listy obejmują tylko giełdy USA i GPW"
-    if not gpw and w.get("mc") is not None and w["mc"] < MC_MIN:
-        return "kapitalizacja poniżej 10 mld USD"
-    if w.get("kt") is None or w.get("bt") is None:
-        return "za krótko na giełdzie (brak bety albo linii z 30 tygodni)"
-    return "beta 2 lub więcej" if w["bt"] >= BETA_MAX else ""
-
-
-def ranking(wiersze):
-    return sorted((w for w in wiersze if not warunek(w)), key=lambda w: -w["kt"])
-
-
-def zmiana_miejsca(wiersze):
-    """{ticker: miejsce sprzed 4 tygodni} wśród dziś pobranych spółek, które dziś spełniają warunki."""
-    r = sorted((w for w in wiersze if not warunek(w) and w.get("kt4") is not None), key=lambda w: -w["kt4"])
-    return {w["t"]: i + 1 for i, w in enumerate(r)}
-
-
-def miejsce(rank, w, mam=False):
-    """{m: miejsce albo None, co: kup / trzymaj / sprzedaj / nie, opis}. Miejsca powyżej 30 nie podajemy: skan obejmuje tylko najmocniejsze spółki."""
-    zle = warunek(w)
-    m = None if zle else next((i + 1 for i, x in enumerate(rank) if x["t"] == w["t"]), 1 + sum(x["kt"] > w["kt"] for x in rank))
-    if m and m <= TRZYMAJ:
-        return {"m": m, "co": "trzymaj" if mam else "kup" if m <= KUP else "nie", "opis": f"miejsce {m}"}
-    return {"m": None, "co": "sprzedaj" if mam else "nie", "opis": zle or "poza pierwszą 30"}
 
 
 def zmniejsz(poz):

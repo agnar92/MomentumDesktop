@@ -441,3 +441,9 @@ def test_serwer(api):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_r2():
+    y = [0.01 * i + 0.1 * math.sin(i) for i in range(121)]
+    assert R.miesiac([math.exp(v) for v in y])["r2"] == pytest.approx(statistics.correlation(range(121), y) ** 2)
+    assert R.tydzien([math.exp(v) for v in y], 104)["r2"] == pytest.approx(statistics.correlation(range(104), y[-104:]) ** 2)

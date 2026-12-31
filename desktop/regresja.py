@@ -69,9 +69,11 @@ def tydzien(c, z):
 
 
 def miesiac(c, okno=OKNO):
-    """To samo z miesięcy: `c` = zamknięcia od debiutu (None = brak), `okno` = ile miesięcy bierze prosta (None = cała historia) → {od: ile miesięcy pominięto, rok, odl, kanal, km, czas, ok, v0, v1} albo None (krócej niż 3 lata)."""
+    """To samo z miesięcy: `c` = zamknięcia od debiutu (None = brak), `okno` = ile miesięcy bierze prosta (None = cała historia) → {od: ile miesięcy pominięto, rok, odl, kanal, km, czas, ok, v0, v1} albo None (za krótka historia: `okno` miesięcy, a bez okna 3 lata)."""
     y = [math.log(x) if x and x > 0 else None for x in c]
     od = next((i for i, v in enumerate(y) if v is not None), len(y))
+    if okno and len(y) - 1 - od < okno:   # 10 lat = pełne 10 lat historii (research etap 268)
+        return None
     if okno:
         od = next((i for i in range(max(od, len(y) - okno - 1), len(y)) if y[i] is not None), len(y))
     y = y[od:]

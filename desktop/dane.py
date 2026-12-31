@@ -223,7 +223,7 @@ def najwieksze(log=print, postep=None, get=None):
 
 
 def lista_lata(moje=(), log=print, postep=None, kand=None, mies=None, today=None):
-    """Lista „na lata” -> {data, mies, ile, spelnia, rows (30 pierwszych i `moje`)}: 100 największych spółek z USA, wzrost z całej historii bez najlepszego roku × równość (R²)."""
+    """Lista „na lata” -> {data, mies, ile, spelnia, rows (30 pierwszych i `moje`)}: 100 największych spółek z USA, w kanale prostej z 10 lat ponad 80 % czasu, kolejność wg tego, ile prosta rośnie na rok."""
     p = postep or (lambda x: None)
     k = (kand or najwieksze)(log=log, postep=lambda x: p(0.4 * min(x, 1)))
     pula = {x["t"] for x in k}
@@ -236,7 +236,7 @@ def lista_lata(moje=(), log=print, postep=None, kand=None, mies=None, today=None
         s = h.get(x["t"])
         o = R.dlugi(s["c"]) if s and _koniec(s) == ost else None
         if o:
-            c = [v for v in s["c"] if v]
+            c = [v for v in s["c"][-R.OKNO - 1:] if v]
             rows.append({**x, **o, "pkt": o["pkt"] if x["t"] in pula else None, "mini": {"c": c[::-max(1, len(c) // 60)][::-1], "l": [o["v0"], o["v1"]]}})
     rank = R.ranking_lata(rows)
     if len(rank) < R.TRZYMAJ:

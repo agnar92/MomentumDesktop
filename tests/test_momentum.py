@@ -1,7 +1,6 @@
 import datetime as dt
 import json
 import math
-import random
 import statistics
 import threading
 import time
@@ -444,18 +443,7 @@ def test_serwer(api):
         srv.server_close()
 
 
-def test_r2_bez_premii_za_staz():
-    los = random.Random(1)
-    def sredni(mies):   # stały trend i błądzenie: 200 spółek o tym samym charakterze
-        o = []
-        for _ in range(200):
-            y = [0.0]
-            for _ in range(mies):
-                y.append(y[-1] + 0.012 + los.gauss(0, 0.05))
-            o.append(R.miesiac([math.exp(v) for v in y], None)["r2"])
-        return statistics.median(o)
-    m = [sredni(n) for n in (48, 120, 360)]
-    assert max(m) - min(m) < 0.08
+def test_r2():
     y = [0.01 * i + 0.1 * math.sin(i) for i in range(121)]
-    assert R.miesiac([math.exp(v) for v in y])["r2"] == pytest.approx(statistics.correlation(range(121), y) ** 2)      # 10 lat = zwykłe R²
+    assert R.miesiac([math.exp(v) for v in y])["r2"] == pytest.approx(statistics.correlation(range(121), y) ** 2)
     assert R.tydzien([math.exp(v) for v in y], 104)["r2"] == pytest.approx(statistics.correlation(range(104), y[-104:]) ** 2)

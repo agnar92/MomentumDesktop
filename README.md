@@ -8,7 +8,7 @@ Prosty program na Windows: dwa rankingi spółek, USA (100 największych) i GPW 
    - **Kanał:** prosta regresji ± 2 × odchylenie standardowe samej prostej z 30 % zakresu (10 lat: 36 miesięcy).
    - **Warunki w każdym zakresie te same:** prosta rośnie, kurs był w kanale ponad 80 % czasu i jest w nim dziś.
    - **Punkty** = ile prosta rośnie na rok × udział czasu w kanale.
-   - **Równość wzrostu (R²)** na karcie (1 = idealnie po prostej) jest przeliczona na 10 lat, żeby długi staż jej nie zawyżał. Tylko informacja.
+   - **Równość wzrostu (R²)** na karcie (1 = idealnie po prostej) to zwykłe R²; kafelek pokazuje, z ilu lat jest liczone, bo dłuższa historia zwykle je podnosi. Tylko informacja.
 2. **Kliknij spółkę** albo wpisz ticker lub nazwę w polu u góry (np. `PANW`, `ALE.WA`). Karta otwiera się w nowej zakładce. W każdym zakresie są te same kafelki i ten sam wykres, a tabela pod nim pokazuje punkty i miejsce we wszystkich zakresach. Niżej: siła wobec rynku z 5 lat, dane o spółce i wyniki roczne.
 3. **Analiza AI**: skopiuj prompt, wklej go do dowolnego modelu, a odpowiedź wklej z powrotem. Ocena dalszego wzrostu (1–5) pojawi się na karcie i w rankingu; możesz też ustawić własną.
 4. **Mój portfel**: dodaj dowolną spółkę albo ETF (nazwa lub ticker, liczba sztuk, opcjonalnie cena zakupu). Program pokazuje wartość w złotych, udziały, zysk, linie z 30 tygodni, 1 roku, 2 i 5 lat, prognozy analityków i ocenę.

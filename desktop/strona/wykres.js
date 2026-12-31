@@ -70,7 +70,34 @@
         return s;
     }
 
-    /** Linia: o = {x:[etykiety], serie:[{v, kolor, nazwa, przer}], pasmo:{dol,gora}, poziomy:[{v, nazwa}], fmt, tytul, wys, xfmt} */
+    /** Linie GLB (Green Line Breakout): poziomo na szczycie wszech czasów, którego kurs nie pobił przez co najmniej `min` kolejnych okresów (3 miesiące), od szczytu do przebicia.
+        `c` = zamknięcia (null = brak), `przed` = szczyt sprzed początku serii {v, temu: ile okresów wcześniej} → [{i0, i1 (miejsce przecięcia, także ułamkowe), v, akt: jeszcze nieprzebita}]. Tylko podgląd. */
+    function glb(c, min, przed) {
+        const out = [];
+        let v = przed ? przed.v : null, i0 = przed ? -przed.temu : 0, k = c.length - 1;
+        while (k >= 0 && !ok(c[k])) k--;
+        for (let i = 0; i <= k; i++) {
+            if (!ok(c[i]) || (v != null && c[i] <= v)) continue;
+            if (v != null && i - 1 - i0 >= min) out.push({ i0, i1: i > 0 && ok(c[i - 1]) && c[i - 1] < v ? i - 1 + (v - c[i - 1]) / (c[i] - c[i - 1]) : i, v, akt: false });
+            v = c[i]; i0 = i;
+        }
+        if (v != null && k - i0 >= min) out.push({ i0, i1: k, v, akt: true });
+        return out;
+    }
+    /** Linie widoczne w oknie zaczynającym się od `od` (indeksy względem okna, lewy koniec przycięty). */
+    const glbOkno = (l, od) => l.filter((x) => x.i1 > od).map((x) => Object.assign({}, x, { i0: Math.max(0, x.i0 - od), i1: x.i1 - od }));
+    /** Linie GLB jednego zakresu: `tyg` = {d, c} (tygodnie), `mies` = {od, c} (miesiące od debiutu); długi zakres liczy się z miesięcy, krótki z tygodni i szczytu z wcześniejszych miesięcy. */
+    function glbZakres(dlugi, tyg, mies, od) {
+        if (dlugi) return glbOkno(glb(mies.c, 3), od);
+        let przed = null;
+        if (mies && mies.c && mies.c.length) {
+            const m0 = +tyg.d[0].slice(0, 4) * 12 + +tyg.d[0].slice(5, 7) - (+mies.od.slice(0, 4) * 12 + +mies.od.slice(5));   // ile miesięcy historii jest przed pierwszym tygodniem
+            mies.c.slice(0, Math.max(0, m0)).forEach((v, i) => { if (ok(v) && (!przed || v > przed.v)) przed = { v, temu: Math.max(1, Math.round((m0 - i - 0.5) * 4.35)) }; });
+        }
+        return glbOkno(glb(tyg.c, 13, przed), od);
+    }
+
+    /** Linia: o = {x:[etykiety], serie:[{v, kolor, nazwa, przer}], pasmo:{dol,gora}, poziomy:[{v, nazwa}], odcinki:[{i0, i1, v}] (zielone, poziome), fmt, tytul, wys, xfmt} */
     function linia(o) {
         const W = szerokosc(o), H = o.wys || 240, L = 56, R = o.prawy || 64, T = 16, B = 26;
         const wszystkie = [];
@@ -78,6 +105,8 @@
         if (o.pasmo) [o.pasmo.dol, o.pasmo.gora].forEach((a) => a.forEach((x) => ok(x) && wszystkie.push(x)));
         (o.poziomy || []).forEach((p) => ok(p.v) && wszystkie.push(p.v));
         if (o.ohlc) [o.ohlc.h, o.ohlc.l].forEach((a) => a.forEach((x) => ok(x) && wszystkie.push(x)));
+        const szczyt = Math.max(...wszystkie), odc = (o.odcinki || []).filter((p) => p.v <= szczyt * 1.4);   // linia dużo nad wykresem spłaszczyłaby kurs, więc jej nie rysujemy
+        odc.forEach((p) => wszystkie.push(p.v));
         if (wszystkie.length < 2) return '<p class="mut">Brak danych do wykresu.</p>';
         const mn = Math.min(...wszystkie), mx = Math.max(...wszystkie);
         // o.log: skala logarytmiczna (np. kurs, który urósł kilkadziesiąt razy) — podziałki 1-2-5 × 10^n
@@ -111,6 +140,7 @@
                 s += `<path d="M${x.toFixed(1)},${p(b.h[i])}V${p(b.l[i])}M${(x - w).toFixed(1)},${p(b.o[i])}H${x.toFixed(1)}M${x.toFixed(1)},${p(b.c[i])}H${(x + w).toFixed(1)}" class="${b.c[i] >= b.o[i] ? "sl-g" : "sl-d"}"/>`;
             }
         }
+        odc.forEach((p) => { s += `<path d="M${sx(p.i0).toFixed(1)},${sy(p.v).toFixed(1)}H${sx(p.i1).toFixed(1)}" class="glb" fill="none" stroke="var(--dobry)" stroke-width="2.5" stroke-linecap="round"/>`; });
         const konce = [];   // podpisy na końcach linii, rozsunięte tak, żeby na siebie nie zachodziły
         o.serie.forEach((se) => {
             const kl = se.klasa ? ` class="${se.klasa}"` : "";
@@ -177,7 +207,7 @@
         doc.addEventListener("mouseleave", ukryj);
     }
 
-    const WY = { slupki, linia, mini, miniLinia, podzialki, podlacz };
+    const WY = { glb, glbZakres, slupki, linia, mini, miniLinia, podzialki, podlacz };
     if (typeof module !== "undefined" && module.exports) module.exports = WY;
     else { root.WY = WY; if (root.document) root.addEventListener("DOMContentLoaded", () => podlacz(root.document)); }
 })(typeof window !== "undefined" ? window : this);

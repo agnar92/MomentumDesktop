@@ -18,9 +18,9 @@ SZANSA = {"USA": {"zwykle": (61, 64), "góra": (63, 64), "krótka góra": (60, 6
 ROZRZUT = {"USA": ((0.025, -25, 8, 40, 23), (0.035, -25, 8, 41, 25), (0.045, -29, 8, 49, 30), (0.06, -32, 12, 64, 33), (9, -39, 21, 96, 34)),
            "GPW": ((0.035, -27, 6, 56, 27), (0.045, -33, 8, 64, 33), (0.06, -37, 10, 88, 37), (9, -38, 18, 137, 41)),
            "ETF": ((9, -13, 10, 28, 9),)}
-# lista „na lata” (zasada użytkownika, research etapy 255–257, ten sam rachunek co momentum/na_lata.py na stronie): 100 największych spółek z USA, prosta z 10 lat,
-# kanał = prosta ± 2 × odchylenie standardowe samej prostej z 36 miesięcy, w kanale ponad 80 % czasu i dziś
-PULA_LATA, OKNO, MIN_MIES, KANAL, KANAL_MIES, CZAS = 100, 120, 36, 2.0, 36, 0.8
+# lista „na lata” (zasada użytkownika, research etapy 255–258, ten sam rachunek co momentum/na_lata.py na stronie): 100 największych spółek z USA, prosta z 10 lat,
+# kanał = prosta ± 2 × odchylenie standardowe samej prostej z 36 miesięcy, w kanale ponad 70 % czasu i dziś; punkty = ile prosta rośnie na rok × udział czasu w kanale
+PULA_LATA, OKNO, MIN_MIES, KANAL, KANAL_MIES, CZAS = 100, 120, 36, 2.0, 36, 0.7
 OBROT_MIN = 5e5       # GPW: mniejszy obrót tygodniowy (mediana z pół roku, zł) = ostrzeżenie
 
 
@@ -143,7 +143,7 @@ def dlugi(c, okno=OKNO):
     bez = math.exp(12 * bn) - 1
     ok = b > 0 and czas > CZAS and abs(e[n - 1]) <= kanal
     return {"lat": lat, "rok": math.exp(12 * b) - 1, "bez": bez, "r2": b * b * vx / vy if vy > 0 else 0.0, "odl": math.exp(e[n - 1]) - 1, "kanal": kanal, "czas": czas,
-            "pkt": 100 * (math.exp(12 * b) - 1) if ok else None, "v0": math.exp(my - b * mx), "v1": math.exp(my + b * (n - 1 - mx))}
+            "pkt": 100 * (math.exp(12 * b) - 1) * czas if ok else None, "v0": math.exp(my - b * mx), "v1": math.exp(my + b * (n - 1 - mx))}
 
 
 def ranking_lata(wiersze):

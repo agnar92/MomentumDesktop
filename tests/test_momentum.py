@@ -31,6 +31,8 @@ def test_linia():
     assert x["kat"] == pytest.approx(0.02) and x["z"] == pytest.approx(0) and len(x["v"]) == 30
     assert R.linia(c[:-1] + [c[-1] * 1.3])["z"] > 0.1
     assert R.linia(c[:29]) is None
+    assert x["km"] == 9 and x["kanal"] == pytest.approx(2 * statistics.pstdev([math.log(1.02) * i for i in range(9)])) and x["czas"] == 1      # ten sam kanał co na lata: 30 % zakresu
+    assert y["kanal"] == pytest.approx(x["kanal"], rel=0.2)                                     # skoki kursu nie poszerzają kanału
 
 
 def test_nerwowosc():

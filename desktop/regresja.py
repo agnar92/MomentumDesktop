@@ -32,7 +32,7 @@ def zamkniete(d, today=None):
 
 def linia(c, n=TYG):
     """Linia najmniejszych kwadratów na logarytmie kursu z n (30) tygodni: {v: wartości, kat: wzrost na tydzień, z: kurs względem końca linii,
-    s: typowe odchylenie kursu od linii (logarytm; kanał = ± 2 × s)} albo None."""
+    kanal: połowa szerokości kanału (logarytm) = 2 × odchylenie samej prostej z km tygodni (30 % zakresu, jak 36 miesięcy z 10 lat), czas: udział tygodni w kanale, s: zwykłe odchylenie kursu od linii} albo None."""
     c = c[-n:]
     if len(c) < n or any(not x or x <= 0 for x in c):
         return None
@@ -41,7 +41,9 @@ def linia(c, n=TYG):
     b = sum((i - sx) * (v - sy) for i, v in enumerate(y)) / sum((i - sx) ** 2 for i in range(n))
     v = [math.exp(sy + b * (i - sx)) for i in range(n)]
     reszta = sum((q - math.log(x)) ** 2 for q, x in zip(y, v))
-    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(reszta / n)}
+    km = round(0.3 * n)
+    kanal = 2 * abs(b) * math.sqrt((km * km - 1) / 12)
+    return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(reszta / n), "kanal": kanal, "km": km, "czas": sum(abs(q - math.log(x)) <= kanal for q, x in zip(y, v)) / n}
 
 
 def linie(c):
@@ -51,7 +53,7 @@ def linie(c):
         n = min(w, len(c)) if len(c) >= 0.96 * w else w   # 5 lat z Yahoo to czasem 259 zamkniętych tygodni
         ln = linia(c, n)
         if ln:
-            o.append({"w": w, "n": n, "kat": ln["kat"], "razem": ln["v"][-1] / ln["v"][0] - 1, "z": ln["z"], "s": ln["s"], "v0": ln["v"][0], "v1": ln["v"][-1]})
+            o.append({"w": w, "n": n, "kat": ln["kat"], "razem": ln["v"][-1] / ln["v"][0] - 1, "z": ln["z"], "s": ln["s"], "kanal": ln["kanal"], "km": ln["km"], "czas": ln["czas"], "v0": ln["v"][0], "v1": ln["v"][-1]})
     return o
 
 
@@ -108,7 +110,7 @@ def sygnaly(ls, wobec, nazwa, prog):
     """Wszystko, co mówi za wzrostem albo przeciw: [[nazwa, tak / nie]]. Sama lista: liczba zgodnych sygnałów nie zwiększała w teście trafności."""
     o = [[f"linia {ZAKRES_NAZWA[x['w']]} rośnie", x["kat"] > 0] for x in ls]
     if ls and ls[0]["w"] == TYG:
-        o.append(["kurs nie spadł pod kanał", math.log(1 + ls[0]["z"]) >= -2 * max(ls[0]["s"], 0.005)])
+        o.append(["kurs nie jest wyjątkowo nisko pod linią", math.log(1 + ls[0]["z"]) >= -2 * max(ls[0]["s"], 0.005)])
     if wobec is not None:
         o.append([f"silniejsza niż {nazwa} (30 tygodni)", wobec > 0])
     for k, n in (("przych1", "analitycy: przychody w przyszłym roku wzrosną"), ("zysk1", "analitycy: zysk w przyszłym roku wzrośnie"), ("rew", "analitycy podnieśli prognozę zysku (90 dni)")):
@@ -119,7 +121,7 @@ def sygnaly(ls, wobec, nazwa, prog):
 
 def dlugi(c, okno=OKNO):
     """`c` = miesięczne zamknięcia od debiutu (None = brak), `okno` = ile miesięcy bierze prosta (None = cała historia)
-    → {lat, rok, bez, r2, odl, kanal, czas, pkt, v0, v1} albo None (za krótka historia). odl = kurs wobec prostej, kanal = połowa szerokości (logarytm), czas = udział miesięcy w kanale; pkt = None: nie spełnia warunków."""
+    → {lat, rok, bez, r2, odl, kanal, km, czas, pkt, v0, v1} albo None (za krótka historia). odl = kurs wobec prostej, kanal = połowa szerokości (logarytm), czas = udział miesięcy w kanale; pkt = None: nie spełnia warunków."""
     y = [math.log(x) if x and x > 0 else None for x in c]
     while y and y[0] is None:
         y = y[1:]
@@ -136,13 +138,14 @@ def dlugi(c, okno=OKNO):
     vx, vy = sum((k - mx) ** 2 for k in i) / m, sum((y[k] - my) ** 2 for k in i) / m
     b = sum((k - mx) * (y[k] - my) for k in i) / m / vx
     e = {k: y[k] - my - b * (k - mx) for k in i}
-    kanal = KANAL * abs(b) * math.sqrt((KANAL_MIES ** 2 - 1) / 12)   # odchylenie standardowe 36 kolejnych punktów prostej o nachyleniu b
+    km = KANAL_MIES if okno else max(KANAL_MIES, round(0.3 * (n - 1)))   # 10 lat: 36 miesięcy; cała historia: ta sama część zakresu (30 %)
+    kanal = KANAL * abs(b) * math.sqrt((km ** 2 - 1) / 12)   # odchylenie standardowe km kolejnych punktów prostej o nachyleniu b
     czas = sum(abs(v) <= kanal for v in e.values()) / m
     naj = max((y[k] - y[k - 12] for k in range(12, n) if y[k] is not None and y[k - 12] is not None), default=0.0)
     bn = (y[-1] - y[0] - naj) / (n - 1 - 12)
     bez = math.exp(12 * bn) - 1
     ok = b > 0 and czas > CZAS and abs(e[n - 1]) <= kanal
-    return {"lat": lat, "rok": math.exp(12 * b) - 1, "bez": bez, "r2": b * b * vx / vy if vy > 0 else 0.0, "odl": math.exp(e[n - 1]) - 1, "kanal": kanal, "czas": czas,
+    return {"lat": lat, "rok": math.exp(12 * b) - 1, "bez": bez, "r2": b * b * vx / vy if vy > 0 else 0.0, "odl": math.exp(e[n - 1]) - 1, "kanal": kanal, "km": km, "czas": czas,
             "pkt": 100 * (math.exp(12 * b) - 1) * czas if ok else None, "v0": math.exp(my - b * mx), "v1": math.exp(my + b * (n - 1 - mx))}
 
 
@@ -172,7 +175,7 @@ def ocena_linii(ls, indeks, nazwa, etf=False):
     if not rosnie:
         return {"co": "uwaga", "opis": f"linia opada, ale wolniej niż {nazwa}"}
     if pod:
-        return {"co": "uwaga", "opis": "linia rośnie, ale kurs spadł pod kanał"}
+        return {"co": "uwaga", "opis": "linia rośnie, ale kurs jest wyjątkowo nisko pod nią"}
     return {"co": "uwaga", "opis": f"rośnie wolniej niż {nazwa}"} if wolniej else {"co": "dobrze", "opis": f"rośnie szybciej niż {nazwa}"}
 
 

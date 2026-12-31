@@ -1,6 +1,7 @@
 import datetime as dt
 import json
 import math
+import statistics
 import threading
 import time
 import urllib.error
@@ -195,31 +196,29 @@ def test_lista_gpw():
 
 def skan_lata(n=45):
     k = [{"t": f"T{i}", "n": f"Firma {i}", "s": None, "mc": 2e11} for i in range(n)]
-    def c(i):   # im wyższy numer, tym wolniejszy wzrost; T0 zwalnia, T1 przyspiesza, T44 urosła tylko w jednym roku
-        r = [(0.03 - 0.0004 * i) * (0.6 if i == 0 and m > 96 else 1.4 if i == 1 and m > 96 else 1) for m in range(120)]
+    def c(i):   # im wyższy numer, tym wolniejszy wzrost; T0 skacze poza kanał, T44 urosła tylko w jednym roku
         if i == 44:
-            r = [0.1 if 100 < m <= 110 else -0.001 for m in range(120)]
-        y = [0.0]
-        for x in r[1:]:
-            y.append(y[-1] + x)
-        return [round(10 * math.exp(v + 0.2 * ((m + 2) % 3 - 1)), 6) for m, v in enumerate(y)]
+            return [10.0] * 100 + [10 * 1.1 ** m for m in range(1, 11)] + [10 * 1.1 ** 10] * 10
+        return [round(10 * math.exp((0.03 - 0.0004 * i) * m + (1.6 if i == 0 else 0.05) * (m % 2)), 6) for m in range(120)]
     h = {f"T{i}": {"od": "2016-07", "c": c(i)} for i in range(n)}
     return dict(kand=lambda **q: k, mies=lambda t, **q: {x: h[x] for x in t if x in h})
 
 
 def test_dlugi():
     o = R.dlugi([None] + [10 * 1.02 ** i for i in range(80)])
-    assert o["rok"] == pytest.approx(1.02 ** 12 - 1) and o["bez"] == pytest.approx(o["rok"]) and o["r2"] == pytest.approx(1) and o["tempo"] == pytest.approx(1)
+    assert o["rok"] == pytest.approx(1.02 ** 12 - 1) and o["bez"] == pytest.approx(o["rok"]) and o["czas"] == 1 and o["kanal"] == pytest.approx(2 * statistics.pstdev([math.log(1.02) * i for i in range(36)]))
+    skacze = R.dlugi([10 * 1.02 ** i * (1.6 if i % 2 else 1 / 1.6) for i in range(80)])
+    assert skacze["kanal"] == pytest.approx(o["kanal"], rel=0.05) and skacze["czas"] < 0.1 and skacze["pkt"] is None      # skoki nie poszerzają kanału
+    stara = [100.0] * 200 + [100 * 1.02 ** i for i in range(121)]
+    assert R.dlugi(stara)["rok"] == pytest.approx(o["rok"]) and R.dlugi(stara, None)["rok"] < 0.2
     assert R.dlugi([1.0] * 36) is None and R.dlugi([]) is None
 
 
 def test_lista_lata():
     d = dane.lista_lata([{"t": "T44", "n": "Moja"}], log=lambda m: None, **skan_lata())
     r = R.ranking_lata(d["rows"])
-    cz = R.czesci(r)
-    assert [x["t"] for x in r[:3]] == ["T1", "T2", "T3"] and d["ile"] == 45 and d["spelnia"] == 44 and d["mies"] == "2026-06" and len(d["rows"]) == 31
+    assert [x["t"] for x in r[:3]] == ["T1", "T2", "T3"] and d["ile"] == 45 and d["spelnia"] == 43 and d["mies"] == "2026-06" and len(d["rows"]) == 31
     assert next(x for x in d["rows"] if x["t"] == "T44")["pkt"] is None            # jednorazowy strzał
-    assert sum(cz.values()) == pytest.approx(1) and len(cz) == 10 and cz["T1"] > cz["T2"]
     assert R.ocena_lata(r, "T1")["co"] == "dobrze" and R.ocena_lata(r, "T30")["co"] == "slabo" and R.ocena_lata([], "T1")["co"] == "brak"
     with pytest.raises(ValueError):
         dane.lista_lata(log=lambda m: None, **skan_lata(20))
@@ -369,9 +368,11 @@ def test_api_lata(api):
     assert not s["zadanie"]["blad"] and len(s["rows"]) == 31 and r["T2"]["co"] == "kup" and r["T1"]["co"] == "trzymaj" and r["T20"]["co"] == "nie" and r["T44"]["co"] == "sprzedaj"
     assert "T44" not in {x["t"] for x in api.stan()["rows"]}         # na lata = poza zasadami listy 30 tygodni
     p = {x["t"]: x for x in api.portfel()["rows"]}
-    assert p["T1"]["gr"] == "lata" and p["T1"]["stan"]["co"] == "dobrze" and p["T1"]["stan"]["opis"].startswith("miejsce 1, część") and p["T1"]["stan"]["opis"].endswith("masz 50 %") and p["T44"]["stan"]["co"] == "slabo"
+    assert p["T1"]["gr"] == "lata" and p["T1"]["stan"]["co"] == "dobrze" and p["T1"]["stan"]["opis"].startswith("miejsce 1 ") and p["T44"]["stan"]["co"] == "slabo"
     k = api.karta("T1")
-    assert k["stan"]["opis"].startswith("miejsce 1") and k["lata_linia"]["r2"] == pytest.approx(1) and k["lata_miejsce"]["m"] == 1 and k["lata_miejsce"]["ile"] > 0.1
+    assert k["stan"]["opis"].startswith("miejsce 1") and k["lata_linia"]["10"]["czas"] == 1 and "cala" in k["lata_linia"] and k["lata_miejsce"] == 1
+    api.store.save_cache("lista_lata", {"data": "2026-12-31", "rows": [{"t": "X", "pkt": 30, "czesc": 1}]})      # zapis poprzedniej wersji
+    assert api.stan("LATA")["data"] is None
 
 
 def test_karta_ze_starej_wersji(api):

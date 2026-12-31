@@ -30,7 +30,7 @@ def rynek(t):
 
 
 LISTY = {"USA": "lista", "GPW": "lista_gpw"}   # plik ostatniego skanu
-LATA = "lista_lata"                            # lista „na lata” (równy wzrost przez całą historię, 100 największych z USA)
+LATA = "lista_lata"                            # lista „na lata” (100 największych z USA, w swoim kanale ponad 80 % czasu z 10 lat)
 
 
 def dzis():
@@ -87,25 +87,23 @@ class Api:
         return R.zmniejsz({t: (sp[t]["szt"], ceny[t]) for t in ma}), []
 
     def _rank_lata(self):
-        return R.ranking_lata(self.store.cache(LATA).get("rows", []))
+        return R.ranking_lata([w for w in self.store.cache(LATA).get("rows", []) if "czas" in w])   # zapis starszej wersji = brak listy
 
     def _miejsce_lata(self, t):
-        """{m, ile} spółki z pierwszej 30 listy „na lata” (ile = część pieniędzy, tylko pierwsza 10) albo None."""
-        rank = self._rank_lata()
-        m = next((i + 1 for i, w in enumerate(rank[:R.TRZYMAJ]) if w["t"] == t), None)
-        return {"m": m, "ile": R.czesci(rank).get(t)} if m else None
+        """Miejsce spółki w pierwszej 30 listy „na lata” albo None."""
+        return next((i + 1 for i, w in enumerate(self._rank_lata()[:R.TRZYMAJ]) if w["t"] == t), None)
 
     def stan_lata(self):
         ls, sp, rank = self.store.cache(LATA), self._wpisy(), self._rank_lata()
         if not rank:   # brak listy albo zapis starszej wersji programu
             ls = {}
-        m, cz = {w["t"]: i + 1 for i, w in enumerate(rank[:R.TRZYMAJ])}, R.czesci(rank) if rank else {}
+        m, cz = {w["t"]: i + 1 for i, w in enumerate(rank[:R.TRZYMAJ])}, {w["t"] for w in rank[:R.KUP]}
         moje = {t for t, w in sp.items() if w.get("mam") and w.get("grupa") == "lata"}
         rows = []
         for w in rank[:R.TRZYMAJ] + [x for x in ls.get("rows", []) if x["t"] in moje and x["t"] not in m]:
             s = sp.get(w["t"], {})
             co = ("trzymaj" if w["t"] in cz else "sprzedaj") if w["t"] in moje else "kup" if w["t"] in cz else "nie"
-            rows.append({**w, "m": m.get(w["t"]), "co": co, "opis": R.ocena_lata(rank, w["t"])["opis"], "ile": cz.get(w["t"]), "mam": bool(s.get("mam")), "ocena": s.get("ocena") or (s["analizy"][-1]["ocena"] if s.get("analizy") else None)})
+            rows.append({**w, "m": m.get(w["t"]), "co": co, "opis": R.ocena_lata(rank, w["t"])["opis"], "mam": bool(s.get("mam")), "ocena": s.get("ocena") or (s["analizy"][-1]["ocena"] if s.get("analizy") else None)})
         with self.lock:
             zad = dict(self.zad)
         return {"r": "LATA", "data": ls.get("data"), "mies": ls.get("mies"), "ile": ls.get("ile"), "spelnia": ls.get("spelnia"), "rows": rows, "nowe": [], "brak_szt": [], "zadanie": zad}
@@ -161,7 +159,8 @@ class Api:
         ind = "WIG" if rynek(t) == "GPW" else "SPY"
         ls5, etf = R.linie(ty["c"]), i.get("typ") == "ETF"
         idx = z["indeksy"].get(ind)
-        mi, lata = z.get("mies"), R.dlugi((z.get("mies") or {}).get("c") or [])
+        mi = z.get("mies") or {"od": "", "c": []}
+        lata = {q: x for q, x in (("10", R.dlugi(mi["c"])), ("cala", R.dlugi(mi["c"], None))) if x}
         wobec = {w: R.sila(ty, idx, n) for w, n in ((30, 30), *((x["w"], x["n"]) for x in ls5 if x["w"] != 30))}
         prog = z.get("prognozy")
         k = {"t": t, "rynek": ind, "lata_linia": lata and {**lata, "od": mi["od"], "c": mi["c"]}, "lata_miejsce": self._miejsce_lata(t), "wobec": wobec, "sygnaly": R.sygnaly(ls5, wobec[30], ind, prog), "zgoda": R.zgoda_prognoz(ls5, prog), "rozrzut": R.rozrzut(ty["c"], t, etf), "linie": ls5, "szansa": R.szansa(ls5, t, etf), "stan": R.ocena_lata(self._rank_lata(), t) if self._wpis(t)["grupa"] == "lata" else R.ocena_linii(ls5, (z["indeksy"].get(ind) or {"c": []})["c"], ind, etf), "prognozy": prog, "wsk": z.get("wsk"), "poz": poz.get(t), "maly_obrot": rynek(t) == "GPW" and (w["obrot"] or 0) < R.OBROT_MIN, "info": i, "lata": z["lata"], "kt": w["kt"], "bt": w["bt"], "r6": w["r6"], "z": ln and ln["z"], "s": ln and ln["s"], "nerw": w["nerw"], "cena": i.get("cena") or w["cena"], "stare": stare, "niepelne": bool(z.get("niepelne")),
@@ -184,7 +183,7 @@ class Api:
             if "mam" in b:
                 w["mam"] = bool(b["mam"])
                 rank = R.ranking(self._lista(rynek(dane.symbol(b["t"]))).get("rows", []))[:R.TRZYMAJ]
-                w["grupa"] = "lista" if any(x["t"] == dane.symbol(b["t"]) for x in rank) else "lata" if (self._miejsce_lata(dane.symbol(b["t"])) or {}).get("ile") else "wlasna"
+                w["grupa"] = "lista" if any(x["t"] == dane.symbol(b["t"]) for x in rank) else "lata" if (self._miejsce_lata(dane.symbol(b["t"])) or 99) <= R.KUP else "wlasna"
                 w["nazwa"], w["mc"] = b.get("nazwa") or w.get("nazwa"), b.get("mc") or w.get("mc")
             for q in ("szt", "koszt"):
                 if q in b:
@@ -265,12 +264,6 @@ class Api:
             o["u"] = o["wart"] / razem if o.get("wart") else None
             if o["gr"] in ("wlasna", "lata") and o["u"] and nad[o["t"]]["u"] > nad[o["t"]]["limit"] + 1e-9:
                 o["duza"] = nad[o["t"]]["limit"]
-        lata, cel = [o for o in rows if o["gr"] == "lata"], R.czesci(rlata) if rlata else {}
-        suma = sum(o.get("wart") or 0 for o in lata)
-        if suma and all(o.get("wart") for o in lata):   # ile pieniędzy z części „na lata” jest w spółce, a ile powinno być
-            for o in lata:
-                if o["t"] in cel:
-                    o["stan"] = {**o["stan"], "opis": f"{o['stan']['opis']}, masz {o['wart'] / suma * 100:.0f} %"}
         rows.sort(key=lambda o: -(o.get("wart") or 0))
         return {"rows": rows, "razem": razem, "zysk": sum(o.get("zysk_pln") or 0 for o in rows) if any(o.get("zysk_pln") is not None for o in rows) else None, "stare": stare,
                 "pobrano": dt.datetime.fromtimestamp(p["czas"]).strftime("%Y-%m-%d %H:%M") if p.get("czas") else None}

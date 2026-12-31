@@ -45,6 +45,13 @@ def linia(c, n=TYG):
     return {"v": v, "kat": math.exp(b) - 1, "z": c[-1] / v[-1] - 1, "s": math.sqrt(sum((q - math.log(x)) ** 2 for q, x in zip(y, v)) / n)}
 
 
+def _r2(b, vx, reszta, ile=1.0):
+    """Równość wzrostu: R² prostej (`vx` = wariancja czasu, `reszta` = średni kwadrat odchyleń). `ile` = 120 / liczba miesięcy: przeliczenie na 10 lat, żeby długa historia nie zawyżała wyniku
+    (stosunek trendu do wahań R²/(1 − R²) rośnie z długością historii; research etap 261)."""
+    q = b * b * vx * ile
+    return q / (q + reszta) if q else 0.0
+
+
 def tydzien(c, z):
     """Ocena z `z` ostatnich tygodni (5 lat to czasem 259 zamkniętych tygodni) → {n, rok, odl, kanal, km, czas, ok, v0, v1} albo None (za krótka historia)."""
     n = min(z, len(c)) if len(c) >= 0.96 * z else z
@@ -58,7 +65,7 @@ def tydzien(c, z):
     km = int(0.3 * n + 0.5)
     kanal = _kanal(b, km)
     czas = sum(abs(v) <= kanal for v in e) / n
-    return {"n": n, "rok": math.exp(365.25 / 7 * b) - 1, "odl": math.exp(e[-1]) - 1, "kanal": kanal, "km": km, "czas": czas,
+    return {"n": n, "rok": math.exp(365.25 / 7 * b) - 1, "odl": math.exp(e[-1]) - 1, "kanal": kanal, "km": km, "czas": czas, "r2": _r2(b, (n * n - 1) / 12, sum(v * v for v in e) / n),
             "ok": int(b > 0 and czas > CZAS and abs(e[-1]) <= kanal), "v0": math.exp(my - b * sx), "v1": math.exp(my + b * sx)}
 
 
@@ -79,7 +86,7 @@ def miesiac(c, okno=OKNO):
     km = KANAL_MIES if okno else max(KANAL_MIES, int(0.3 * (n - 1) + 0.5))
     kanal = _kanal(b, km)
     czas = sum(abs(v) <= kanal for v in e.values()) / m
-    return {"od": od, "rok": math.exp(12 * b) - 1, "odl": math.exp(e[n - 1]) - 1, "kanal": kanal, "km": km, "czas": czas,
+    return {"od": od, "rok": math.exp(12 * b) - 1, "odl": math.exp(e[n - 1]) - 1, "kanal": kanal, "km": km, "czas": czas, "r2": _r2(b, sum((k - mx) ** 2 for k in i) / m, sum(v * v for v in e.values()) / m, OKNO / (n - 1)),
             "ok": int(b > 0 and czas > CZAS and abs(e[n - 1]) <= kanal), "v0": math.exp(my - b * mx), "v1": math.exp(my + b * (n - 1 - mx))}
 
 
